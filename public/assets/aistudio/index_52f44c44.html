@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Music Engine - Pixel Liquid Glitch</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#050508" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%91%BE%3C/text%3E%3C/svg%3E" />
+</head>
+<body data-theme="cyan">
+
+  <div class="matrix-background" id="bgContainer"></div>
+  <div class="crt-overlay"></div>
+  <div class="crt-static" id="crtStatic"></div>
+  <audio id="audioPlayer" crossorigin="anonymous" style="display:none;"></audio>
+
+  <div class="app-container">
+    
+    <!-- TITLE -->
+    <div class="title-wrapper">
+      <span class="pixel-icon">👾</span>
+      <h1 class="glitch-text" data-text="MUSIC_ENGINE">MUSIC_ENGINE</h1>
+    </div>
+
+    <!-- PALETTE SELECTOR CHIPS -->
+    <div class="theme-selector-container">
+      <button class="theme-chip active" data-theme-val="cyan">CYAN</button>
+      <button class="theme-chip" data-theme-val="matrix">MATRIX</button>
+      <button class="theme-chip" data-theme-val="amber">AMBER</button>
+      <button class="theme-chip" data-theme-val="bluey">BLUEY</button>
+      <button class="theme-chip" data-theme-val="gold">GOLD</button>
+      <button class="theme-chip" data-theme-val="blood">BLOOD</button>
+      <button class="theme-chip" data-theme-val="auto">AUTO</button>
+    </div>
+
+    <!-- SORGENTE RICERCA: ITUNES (ANTEPRIMA) O JAMENDO (BRANO INTERO, LEGALE E GRATUITO) -->
+    <div class="source-selector-container">
+      <button class="source-chip active" data-source-val="itunes" type="button">🎧 ITUNES <span class="source-sub">(anteprima 30s)</span></button>
+      <button class="source-chip" data-source-val="jamendo" type="button">🎵 JAMENDO <span class="source-sub">(brano intero, gratis)</span></button>
+    </div>
+
+    <!-- SEARCH INPUT -->
+    <div class="magnet-wrapper search-wrapper">
+      <div class="apple-glass-btn liquid-card input-card glitch-box">
+        <div class="glass-surface"></div>
+        <div class="liquid-core"></div>
+        <div class="pixel-grid"></div>
+        <div class="specular-highlight"></div>
+
+        <input 
+          type="text" 
+          id="searchInput" 
+          placeholder="> Cerca artista o brano..." 
+          autocomplete="off" 
+        />
+        <button id="clearBtn" class="clear-btn" type="button" aria-label="Cancella ricerca">✖</button>
+      </div>
+      <div class="recent-searches" id="recentSearches"></div>
+    </div>
+
+    <!-- SEARCH BUTTON CON FRECCIA TENDINA -->
+    <div class="magnet-wrapper search-wrapper">
+      <button class="apple-glass-btn search-btn glitch-box" id="searchBtn" type="button">
+        <div class="glass-surface"></div>
+        <div class="liquid-core"></div>
+        <div class="pixel-grid"></div>
+        <div class="specular-highlight"></div>
+        <div class="search-btn-content">
+          <span class="glitch-text search-text-label" data-text="[SEARCH]">[SEARCH]</span>
+          <span class="dropdown-arrow disabled" id="dropdownArrow" title="Mostra risultati">▼</span>
+        </div>
+      </button>
+    </div>
+
+    <!-- TENDINA RISULTATI MULTIPLI -->
+    <div class="dropdown-container" id="dropdownContainer">
+      <div class="dropdown-wrapper magnet-wrapper">
+        <div class="apple-glass-btn liquid-card player-card results-dropdown-card">
+          <div class="glass-surface"></div>
+          <div class="liquid-core"></div>
+          <div class="pixel-grid"></div>
+          <div class="specular-highlight"></div>
+
+          <div class="dropdown-tabs">
+            <button class="dropdown-tab active" id="tabResults" data-tab="results" type="button">RISULTATI</button>
+            <button class="dropdown-tab" id="tabQueue" data-tab="queue" type="button">CODA <span id="queueCount">0</span></button>
+            <button class="dropdown-tab" id="tabFavorites" data-tab="favorites" type="button">★ <span id="favCount">0</span></button>
+            <button class="dropdown-tab" id="tabHistory" data-tab="history" type="button">ASCOLTATI</button>
+            <button class="dropdown-tab" id="tabPlaylists" data-tab="playlists" type="button">PLAYLIST</button>
+          </div>
+
+          <div id="playlistActions" class="playlist-actions hidden">
+            <button id="createPlaylistBtn" class="secondary-action-btn" type="button">＋ CREA PLAYLIST</button>
+            <button id="addCurrentToPlaylistBtn" class="secondary-action-btn hidden" type="button">＋ AGGIUNGI BRANO IN RIPRODUZIONE</button>
+          </div>
+          <div class="results-list" id="resultsList"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PLAYER -->
+    <div class="magnet-wrapper player-wrapper">
+      <div class="apple-glass-btn liquid-card player-card glitch-box">
+        <div class="glass-surface"></div>
+        <div class="liquid-core"></div>
+        <div class="pixel-grid"></div>
+        <div class="specular-highlight"></div>
+
+        <div class="player-content">
+          <div class="player-top">
+            <img id="songCover" class="song-cover hidden pixelated" src="" alt="Copertina brano">
+
+            <div class="player-info">
+              <div class="player-title glitch-text" id="songTitle" data-text="NO_DATA">NO_DATA</div>
+              <div class="player-subtitle" id="songArtist">Waiting some music...</div>
+            </div>
+          </div>
+
+          <!-- CONTROLLI AUDIOPLAYER: riga propria a piena larghezza, così
+               titolo/artista sopra non vengono più schiacciati quando ci
+               sono molte icone (era il bug del titolo tagliato a "NO_") -->
+          <div class="player-actions">
+            <button id="shuffleBtn" class="action-btn disabled" type="button" title="Shuffle" aria-label="Mescola coda">🔀</button>
+
+            <button id="prevBtn" class="action-btn disabled" type="button" aria-label="Traccia precedente">
+              <span class="next-icon prev-icon">|◀</span>
+            </button>
+
+            <div class="play-btn-wrapper" id="playBtn" role="button" tabindex="0" aria-label="Play / Pausa">
+              <div class="play-icon"></div>
+            </div>
+
+            <button id="nextBtn" class="action-btn disabled" type="button" aria-label="Traccia successiva">
+              <span class="next-icon">▶|</span>
+            </button>
+
+            <button id="repeatBtn" class="action-btn disabled" type="button" title="Ripeti" aria-label="Ripeti">🔁</button>
+            <button id="likeBtn" class="action-btn disabled" type="button" title="Preferiti" aria-label="Aggiungi ai preferiti">♡</button>
+            <button id="vinylDiscBtn" class="apple-glass-btn vinyl-disc-btn" type="button">
+              <div class="glass-surface"></div>
+              <div class="liquid-core"></div>
+              <div class="pixel-grid"></div>
+              <div class="specular-highlight"></div>
+              <div class="vinyl-cover" id="vinylCoverVisual"></div>
+              <div class="vinyl-center"></div>
+            </button>
+            <details class="extra-controls">
+              <summary class="action-btn" aria-label="Altri controlli" title="Altri controlli">•••</summary>
+              <div class="extra-controls-menu">
+                <button id="glitchBtn" class="action-btn disabled" type="button" title="Audio glitch" aria-label="Audio glitch">⚡</button>
+                <button id="eightBitBtn" class="action-btn disabled" type="button" title="8-Bit Audio" aria-label="Effetto 8-bit">🕹️</button>
+                <button id="lyricsBtn" class="action-btn disabled" type="button" title="Mostra testo" aria-label="Mostra testo">♪</button>
+                <button id="miniPlayerBtn" class="action-btn" type="button" title="Mini player" aria-label="Attiva mini player" aria-pressed="false">▱</button>
+              </div>
+            </details>
+          </div>
+
+          <!-- EQUALIZER & VOLUME -->
+          <div class="player-controls-row">
+            <div class="visualizer-stack" id="visualizerStack" role="button" tabindex="0" title="Cambia visualizzatore">
+              <div class="equalizer" id="equalizer">
+                <div class="bar"></div>
+                <div class="bar"></div>
+                <div class="bar"></div>
+                <div class="bar"></div>
+                <div class="bar"></div>
+              </div>
+              <canvas class="oscilloscope hidden" id="oscilloscope" width="220" height="40"></canvas>
+            </div>
+
+            <div class="volume-container">
+              <span class="vol-icon" id="volIcon" role="button" tabindex="0">🔊</span>
+              <input type="range" id="volumeSlider" min="0" max="1" step="0.05" value="0.8">
+            </div>
+          </div>
+
+          <!-- PROGRESS BAR / WAVEFORM -->
+          <div class="progress-container">
+            <div class="waveform-wrapper" id="waveformWrapper">
+              <canvas class="waveform-canvas" id="waveformCanvas" width="360" height="40"></canvas>
+              <input type="range" id="progressBar" value="0" min="0" max="100" step="0.1">
+            </div>
+            <section id="lyricsPanel" class="lyrics-panel hidden" aria-live="polite">
+              <div class="lyrics-heading">
+                <strong>TESTO</strong>
+                <button id="closeLyricsBtn" type="button" aria-label="Chiudi testo">×</button>
+              </div>
+              <div id="lyricsContent" class="lyrics-content">Seleziona un brano e richiedi il testo.</div>
+              <a id="lyricsSource" class="lyrics-source hidden" target="_blank" rel="noopener noreferrer">Fonte testo</a>
+            </section>
+            <div class="time-wrapper">
+              <span id="currentTime">00:00</span>
+              <span id="totalDuration">00:00</span>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script src="script.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(error => console.error('Registrazione offline non riuscita:', error));
+      });
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,190 @@
+{
+  "entities": {
+    "CalendarEvent": {
+      "title": "CalendarEvent",
+      "description": "A school or personal calendar event belonging to a user, supporting single-day, timed range, all-day birthday, and multi-day events.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Event title (1 to 120 characters)."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["GENERAL", "BIRTHDAY", "HOMEWORK", "EXAM"],
+          "description": "Event category determining reminder policy and badge style."
+        },
+        "startDate": {
+          "type": "string",
+          "description": "Start date in YYYY-MM-DD format."
+        },
+        "endDate": {
+          "type": "string",
+          "description": "End date in YYYY-MM-DD format (>= startDate)."
+        },
+        "allDay": {
+          "type": "boolean",
+          "description": "True for all-day events such as birthdays or multi-day trips."
+        },
+        "startTime": {
+          "type": "string",
+          "description": "Optional start time in HH:mm format."
+        },
+        "endTime": {
+          "type": "string",
+          "description": "Optional end time in HH:mm format."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional notes up to 500 characters."
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Completion toggle for homework or exam preparation."
+        },
+        "recurrenceLabel": {
+          "type": "string",
+          "description": "Optional recurrence badge label such as Ogni mercoledì (1/3)."
+        },
+        "customAlerts": {
+          "type": "string",
+          "description": "Optional per-event alert schedule rules (e.g. 'd:7@15:30|at:2026-11-20@18:00' or 'NONE')."
+        },
+        "attachments": {
+          "type": "string",
+          "description": "Optional JSON-encoded list of attached photo or file metadata (up to 1500 characters)."
+        },
+        "checklist": {
+          "type": "string",
+          "description": "Optional JSON-encoded checklist subtasks (up to 2000 characters)."
+        },
+        "subject": {
+          "type": "string",
+          "description": "Optional school subject label (up to 50 characters)."
+        },
+        "grade": {
+          "type": "number",
+          "description": "Optional recorded grade in the Italian 1.0..10.0 scale."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "category",
+        "startDate",
+        "endDate",
+        "allDay",
+        "completed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SchoolScheduleSettings": {
+      "title": "SchoolScheduleSettings",
+      "description": "Per-user weekly school timetable and daily after-school check-in configuration.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "monEnabled": { "type": "boolean" },
+        "monStart": { "type": "string" },
+        "monEnd": { "type": "string" },
+        "tueEnabled": { "type": "boolean" },
+        "tueStart": { "type": "string" },
+        "tueEnd": { "type": "string" },
+        "wedEnabled": { "type": "boolean" },
+        "wedStart": { "type": "string" },
+        "wedEnd": { "type": "string" },
+        "thuEnabled": { "type": "boolean" },
+        "thuStart": { "type": "string" },
+        "thuEnd": { "type": "string" },
+        "friEnabled": { "type": "boolean" },
+        "friStart": { "type": "string" },
+        "friEnd": { "type": "string" },
+        "satEnabled": { "type": "boolean" },
+        "satStart": { "type": "string" },
+        "satEnd": { "type": "string" },
+        "sunEnabled": { "type": "boolean" },
+        "sunStart": { "type": "string" },
+        "sunEnd": { "type": "string" },
+        "dailyCheckInEnabled": { "type": "boolean" },
+        "lastCheckInDate": { "type": "string" },
+        "reminderHour": { "type": "integer" },
+        "reminderMinute": { "type": "integer" },
+        "examNotifyDays": { "type": "string", "description": "Comma-separated days before exam (e.g. '7,3,1')." },
+        "examNotifyHour": { "type": "integer" },
+        "examNotifyMinute": { "type": "integer" },
+        "homeworkNotifyDays": { "type": "string", "description": "Comma-separated days before homework (e.g. '1')." },
+        "homeworkNotifyHour": { "type": "integer" },
+        "homeworkNotifyMinute": { "type": "integer" },
+        "birthdayNotifyDays": { "type": "string", "description": "Comma-separated days before birthday (e.g. '0')." },
+        "birthdayNotifyHour": { "type": "integer" },
+        "birthdayNotifyMinute": { "type": "integer" },
+        "generalNotifyDays": { "type": "string", "description": "Comma-separated days before all-day/date events (e.g. '0')." },
+        "generalNotifyHour": { "type": "integer" },
+        "generalNotifyMinute": { "type": "integer" },
+        "generalTimedMinutesBefore": { "type": "integer", "description": "Minutes before timed general events (-1 disables, 0..1440)." },
+        "examAlertRules": { "type": "string", "description": "Pipe-delimited list of DaysBefore alert rules for exams (e.g. 'd:7@15:30|d:7@20:00' or 'NONE')." },
+        "homeworkAlertRules": { "type": "string", "description": "Pipe-delimited list of DaysBefore alert rules for homework." },
+        "birthdayAlertRules": { "type": "string", "description": "Pipe-delimited list of DaysBefore alert rules for birthdays." },
+        "generalDateAlertRules": { "type": "string", "description": "Pipe-delimited list of DaysBefore alert rules for all-day/date events." },
+        "generalTimedAlertRules": { "type": "string", "description": "Pipe-delimited list of MinutesBefore alert rules for timed events (e.g. 'm:1440|m:60|m:15' or 'NONE')." },
+        "skippedSchoolDates": { "type": "string", "description": "Comma-separated ISO dates (YYYY-MM-DD) when school and after-school check-in notifications are turned off." },
+        "weeklyTimetable": { "type": "string", "description": "JSON-encoded list of weekly school lessons (up to 16000 characters)." },
+        "subjectTargets": { "type": "string", "description": "JSON-encoded list of per-subject target grade averages (up to 4000 characters)." },
+        "eveningDigestEnabled": { "type": "boolean" },
+        "eveningDigestHour": { "type": "integer" },
+        "eveningDigestMinute": { "type": "integer" },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "monEnabled", "monStart", "monEnd",
+        "tueEnabled", "tueStart", "tueEnd",
+        "wedEnabled", "wedStart", "wedEnd",
+        "thuEnabled", "thuStart", "thuEnd",
+        "friEnabled", "friStart", "friEnd",
+        "satEnabled", "satStart", "satEnd",
+        "sunEnabled", "sunStart", "sunEnd",
+        "dailyCheckInEnabled",
+        "lastCheckInDate",
+        "reminderHour",
+        "reminderMinute",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/CalendarEvent" },
+      "description": "User-scoped school and personal calendar events."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SchoolScheduleSettings" },
+      "description": "User-scoped school timetable and reminder preferences (document id: school_schedule)."
+    }
+  }
+}

@@ -1,0 +1,204 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateStr(s) {
+      return s is string && s.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidTimeStr(s) {
+      return s is string && s.matches('^([01]\\d|2[0-3]):[0-5]\\d$');
+    }
+
+    function isValidEventCategory(cat) {
+      return cat is string && cat in ['GENERAL', 'BIRTHDAY', 'HOMEWORK', 'EXAM'];
+    }
+
+    function isValidCalendarEvent(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             isValidEventCategory(data.category) &&
+             isValidDateStr(data.startDate) &&
+             isValidDateStr(data.endDate) &&
+             data.endDate >= data.startDate &&
+             data.allDay is bool &&
+             data.completed is bool &&
+             (!('startTime' in data) || isValidTimeStr(data.startTime)) &&
+             (!('endTime' in data) || isValidTimeStr(data.endTime)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             (!('recurrenceLabel' in data) || (data.recurrenceLabel is string && data.recurrenceLabel.size() <= 60)) &&
+             (!('customAlerts' in data) || (data.customAlerts is string && data.customAlerts.size() <= 1500)) &&
+             (!('attachments' in data) || (data.attachments is string && data.attachments.size() <= 1500)) &&
+             (!('checklist' in data) || (data.checklist is string && data.checklist.size() <= 2000)) &&
+             (!('subject' in data) || (data.subject is string && data.subject.size() <= 50)) &&
+             (!('grade' in data) || ((data.grade is int || data.grade is float) && data.grade >= 1 && data.grade <= 10)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDaysOffsetList(s) {
+      return s is string && s.size() <= 100 && s.matches('^(\\d{1,2}(,\\d{1,2})*)?$');
+    }
+
+    function isValidIsoDateList(s) {
+      return s is string && s.size() <= 350 && s.matches('^(\\d{4}-\\d{2}-\\d{2}(,\\d{4}-\\d{2}-\\d{2})*)?$');
+    }
+
+    function isValidAlertRulesList(s) {
+      return s is string && s.size() <= 16000;
+    }
+
+    function isValidHour(h) {
+      return h is int && h >= 0 && h <= 23;
+    }
+
+    function isValidMinute(m) {
+      return m is int && m >= 0 && m <= 59;
+    }
+
+    function isValidSchoolSchedule(data, userId) {
+      return data.userId == userId &&
+             data.monEnabled is bool && isValidTimeStr(data.monStart) && isValidTimeStr(data.monEnd) &&
+             data.tueEnabled is bool && isValidTimeStr(data.tueStart) && isValidTimeStr(data.tueEnd) &&
+             data.wedEnabled is bool && isValidTimeStr(data.wedStart) && isValidTimeStr(data.wedEnd) &&
+             data.thuEnabled is bool && isValidTimeStr(data.thuStart) && isValidTimeStr(data.thuEnd) &&
+             data.friEnabled is bool && isValidTimeStr(data.friStart) && isValidTimeStr(data.friEnd) &&
+             data.satEnabled is bool && isValidTimeStr(data.satStart) && isValidTimeStr(data.satEnd) &&
+             data.sunEnabled is bool && isValidTimeStr(data.sunStart) && isValidTimeStr(data.sunEnd) &&
+             data.dailyCheckInEnabled is bool &&
+             data.lastCheckInDate is string && data.lastCheckInDate.size() <= 10 &&
+             isValidHour(data.reminderHour) && isValidMinute(data.reminderMinute) &&
+             (!('examNotifyDays' in data) || isValidDaysOffsetList(data.examNotifyDays)) &&
+             (!('examNotifyHour' in data) || isValidHour(data.examNotifyHour)) &&
+             (!('examNotifyMinute' in data) || isValidMinute(data.examNotifyMinute)) &&
+             (!('homeworkNotifyDays' in data) || isValidDaysOffsetList(data.homeworkNotifyDays)) &&
+             (!('homeworkNotifyHour' in data) || isValidHour(data.homeworkNotifyHour)) &&
+             (!('homeworkNotifyMinute' in data) || isValidMinute(data.homeworkNotifyMinute)) &&
+             (!('birthdayNotifyDays' in data) || isValidDaysOffsetList(data.birthdayNotifyDays)) &&
+             (!('birthdayNotifyHour' in data) || isValidHour(data.birthdayNotifyHour)) &&
+             (!('birthdayNotifyMinute' in data) || isValidMinute(data.birthdayNotifyMinute)) &&
+             (!('generalNotifyDays' in data) || isValidDaysOffsetList(data.generalNotifyDays)) &&
+             (!('generalNotifyHour' in data) || isValidHour(data.generalNotifyHour)) &&
+             (!('generalNotifyMinute' in data) || isValidMinute(data.generalNotifyMinute)) &&
+             (!('generalTimedMinutesBefore' in data) || (data.generalTimedMinutesBefore is int && data.generalTimedMinutesBefore >= -1 && data.generalTimedMinutesBefore <= 1440)) &&
+             (!('examAlertRules' in data) || isValidAlertRulesList(data.examAlertRules)) &&
+             (!('homeworkAlertRules' in data) || isValidAlertRulesList(data.homeworkAlertRules)) &&
+             (!('birthdayAlertRules' in data) || isValidAlertRulesList(data.birthdayAlertRules)) &&
+             (!('generalDateAlertRules' in data) || isValidAlertRulesList(data.generalDateAlertRules)) &&
+             (!('generalTimedAlertRules' in data) || isValidAlertRulesList(data.generalTimedAlertRules)) &&
+             (!('skippedSchoolDates' in data) || isValidIsoDateList(data.skippedSchoolDates)) &&
+             (!('weeklyTimetable' in data) || (data.weeklyTimetable is string && data.weeklyTimetable.size() <= 16000)) &&
+             (!('subjectTargets' in data) || (data.subjectTargets is string && data.subjectTargets.size() <= 4000)) &&
+             (!('eveningDigestEnabled' in data) || data.eveningDigestEnabled is bool) &&
+             (!('eveningDigestHour' in data) || isValidHour(data.eveningDigestHour)) &&
+             (!('eveningDigestMinute' in data) || isValidMinute(data.eveningDigestMinute)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/events/{eventId} {
+      allow get: if isOwner(userId) && isValidId(eventId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(eventId) &&
+                       request.resource.data.keys().hasAll(['userId', 'title', 'category', 'startDate', 'endDate', 'allDay', 'completed', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.keys().hasOnly(['userId', 'title', 'category', 'startDate', 'endDate', 'allDay', 'startTime', 'endTime', 'notes', 'completed', 'recurrenceLabel', 'customAlerts', 'attachments', 'checklist', 'subject', 'grade', 'createdAt', 'updatedAt']) &&
+                       isValidCalendarEvent(request.resource.data, userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(eventId) &&
+                       request.resource.data.keys().hasOnly(['userId', 'title', 'category', 'startDate', 'endDate', 'allDay', 'startTime', 'endTime', 'notes', 'completed', 'recurrenceLabel', 'customAlerts', 'attachments', 'checklist', 'subject', 'grade', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.userId == resource.data.userId &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       isValidCalendarEvent(request.resource.data, userId);
+      allow delete: if isOwner(userId) && isValidId(eventId);
+    }
+
+    match /users/{userId}/settings/{settingId} {
+      allow get: if isOwner(userId) && settingId == 'school_schedule';
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       settingId == 'school_schedule' &&
+                       request.resource.data.keys().hasAll([
+                         'userId',
+                         'monEnabled', 'monStart', 'monEnd',
+                         'tueEnabled', 'tueStart', 'tueEnd',
+                         'wedEnabled', 'wedStart', 'wedEnd',
+                         'thuEnabled', 'thuStart', 'thuEnd',
+                         'friEnabled', 'friStart', 'friEnd',
+                         'satEnabled', 'satStart', 'satEnd',
+                         'sunEnabled', 'sunStart', 'sunEnd',
+                         'dailyCheckInEnabled', 'lastCheckInDate',
+                         'reminderHour', 'reminderMinute',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       request.resource.data.keys().hasOnly([
+                         'userId',
+                         'monEnabled', 'monStart', 'monEnd',
+                         'tueEnabled', 'tueStart', 'tueEnd',
+                         'wedEnabled', 'wedStart', 'wedEnd',
+                         'thuEnabled', 'thuStart', 'thuEnd',
+                         'friEnabled', 'friStart', 'friEnd',
+                         'satEnabled', 'satStart', 'satEnd',
+                         'sunEnabled', 'sunStart', 'sunEnd',
+                         'dailyCheckInEnabled', 'lastCheckInDate',
+                         'reminderHour', 'reminderMinute',
+                         'examNotifyDays', 'examNotifyHour', 'examNotifyMinute',
+                         'homeworkNotifyDays', 'homeworkNotifyHour', 'homeworkNotifyMinute',
+                         'birthdayNotifyDays', 'birthdayNotifyHour', 'birthdayNotifyMinute',
+                         'generalNotifyDays', 'generalNotifyHour', 'generalNotifyMinute',
+                         'generalTimedMinutesBefore',
+                         'examAlertRules', 'homeworkAlertRules', 'birthdayAlertRules',
+                         'generalDateAlertRules', 'generalTimedAlertRules',
+                         'skippedSchoolDates',
+                         'weeklyTimetable', 'subjectTargets',
+                         'eveningDigestEnabled', 'eveningDigestHour', 'eveningDigestMinute',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidSchoolSchedule(request.resource.data, userId);
+      allow update: if isOwner(userId) &&
+                       settingId == 'school_schedule' &&
+                       request.resource.data.keys().hasOnly([
+                         'userId',
+                         'monEnabled', 'monStart', 'monEnd',
+                         'tueEnabled', 'tueStart', 'tueEnd',
+                         'wedEnabled', 'wedStart', 'wedEnd',
+                         'thuEnabled', 'thuStart', 'thuEnd',
+                         'friEnabled', 'friStart', 'friEnd',
+                         'satEnabled', 'satStart', 'satEnd',
+                         'sunEnabled', 'sunStart', 'sunEnd',
+                         'dailyCheckInEnabled', 'lastCheckInDate',
+                         'reminderHour', 'reminderMinute',
+                         'examNotifyDays', 'examNotifyHour', 'examNotifyMinute',
+                         'homeworkNotifyDays', 'homeworkNotifyHour', 'homeworkNotifyMinute',
+                         'birthdayNotifyDays', 'birthdayNotifyHour', 'birthdayNotifyMinute',
+                         'generalNotifyDays', 'generalNotifyHour', 'generalNotifyMinute',
+                         'generalTimedMinutesBefore',
+                         'examAlertRules', 'homeworkAlertRules', 'birthdayAlertRules',
+                         'generalDateAlertRules', 'generalTimedAlertRules',
+                         'skippedSchoolDates',
+                         'weeklyTimetable', 'subjectTargets',
+                         'eveningDigestEnabled', 'eveningDigestHour', 'eveningDigestMinute',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       (!('userId' in resource.data) || request.resource.data.userId == resource.data.userId) &&
+                       (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+                       isValidSchoolSchedule(request.resource.data, userId);
+      allow delete: if isOwner(userId) && settingId == 'school_schedule';
+    }
+  }
+}

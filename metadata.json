@@ -1,0 +1,6 @@
+{
+  "name": "SmartCalendar",
+  "description": "Calendario scolastico dinamico con interfaccia liquid glass, inserimento rapido intelligente degli eventi, orario scolastico personalizzabile e notifiche personalizzate.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
