@@ -21,8 +21,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoGraph
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Grade
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.TrendingUp
@@ -34,12 +38,16 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,6 +58,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.domain.ProfessionalToolsEngine
 import com.example.domain.SmartEventParser
 import com.example.domain.StudyStatsCalculator
 import com.example.domain.SubjectGradeSummary
@@ -81,7 +90,11 @@ fun GradesDashboardView(
     onAddGradedExam: (subject: String, title: String, grade: Double, date: AppDate) -> Unit,
     onUpdateExistingGrade: (eventId: String, subject: String?, grade: Double?) -> Unit,
     onSaveSubjectTarget: (subject: String, target: Double) -> Unit,
-    onOpenEvent: (CalendarEvent) -> Unit
+    onOpenEvent: (CalendarEvent) -> Unit,
+    onOpenPdfExport: (() -> Unit)? = null,
+    onScheduleRecoverySession: ((subject: String, targetGrade: Double) -> Unit)? = null,
+    onOpenRegisterPhotoImport: (() -> Unit)? = null,
+    onScheduleTermRecoveryPlan: ((com.example.domain.TermRecoveryPlan) -> Unit)? = null
 ) {
     val appearance = LocalAppAppearance.current
     val reduceMotion = LocalLiquidGlassState.current.reduceMotion
@@ -96,6 +109,17 @@ fun GradesDashboardView(
         allEvents.filter { it.categoryEnum == EventCategory.EXAM && it.grade == null }
             .sortedByDescending { it.startDate }
             .take(8)
+    }
+    var selectedTermEndDate by remember(today) {
+        mutableStateOf(ProfessionalToolsEngine.suggestDefaultTermEndDate(today))
+    }
+    val termRecoveryPlan = remember(allEvents, schedule, selectedTermEndDate, today) {
+        ProfessionalToolsEngine.computeInsufficientSubjectsRecoveryPlan(
+            events = allEvents,
+            schedule = schedule,
+            termEndDate = selectedTermEndDate,
+            today = today
+        )
     }
 
     var showAddDialog by remember { mutableStateOf(false) }
@@ -164,21 +188,70 @@ fun GradesDashboardView(
                     )
                 }
 
-                GlassPrimaryCtaPill(
-                    text = "Registra voto",
-                    accent = appearance.primaryAccent,
-                    leadingIcon = Icons.Rounded.Add,
-                    onClick = {
-                        preselectedEvent = null
-                        showAddDialog = true
-                    },
-                    height = 48.dp,
-                    cornerRadius = 16.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("add_grade_button")
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GlassPrimaryCtaPill(
+                        text = "Registra voto",
+                        accent = appearance.primaryAccent,
+                        leadingIcon = Icons.Rounded.Add,
+                        onClick = {
+                            preselectedEvent = null
+                            showAddDialog = true
+                        },
+                        height = 46.dp,
+                        cornerRadius = 15.dp,
+                        modifier = Modifier.testTag("add_grade_button")
+                    )
+                    if (onOpenRegisterPhotoImport != null) {
+                        GlassSecondaryCtaPill(
+                            text = "Foto Voti AI",
+                            accent = appearance.secondaryAccent,
+                            leadingIcon = Icons.Rounded.AutoGraph,
+                            onClick = onOpenRegisterPhotoImport,
+                            height = 46.dp,
+                            cornerRadius = 15.dp,
+                            modifier = Modifier.testTag("grades_photo_ai_button")
+                        )
+                    }
+                    if (onOpenPdfExport != null) {
+                        GlassSecondaryCtaPill(
+                            text = "Pagella PDF",
+                            accent = appearance.tertiaryAccent,
+                            leadingIcon = Icons.Rounded.PictureAsPdf,
+                            onClick = onOpenPdfExport,
+                            height = 46.dp,
+                            cornerRadius = 15.dp,
+                            modifier = Modifier.testTag("grades_export_pdf_button")
+                        )
+                    }
+                }
+            }
+        }
+
+        if (overview.subjectSummaries.isNotEmpty()) {
+            item(key = "term_recovery_plan") {
+                TermRecoveryPlanCard(
+                    plan = termRecoveryPlan,
+                    today = today,
+                    selectedTermEndDate = selectedTermEndDate,
+                    onSelectTermEndDate = { selectedTermEndDate = it },
+                    onScheduleTermPlan = onScheduleTermRecoveryPlan
                 )
             }
+        }
+
+        item(key = "grades_simulator") {
+            GradeTargetSimulatorCard(
+                allEvents = allEvents,
+                subjectSummaries = overview.subjectSummaries,
+                knownSubjects = knownSubjects,
+                reduceMotion = reduceMotion,
+                onScheduleRecoverySession = onScheduleRecoverySession
+            )
         }
 
         if (overview.subjectSummaries.isEmpty()) {
@@ -254,6 +327,533 @@ fun GradesDashboardView(
                 showAddDialog = false
             }
         )
+    }
+}
+
+@Composable
+private fun TermRecoveryPlanCard(
+    plan: com.example.domain.TermRecoveryPlan,
+    today: AppDate,
+    selectedTermEndDate: AppDate,
+    onSelectTermEndDate: (AppDate) -> Unit,
+    onScheduleTermPlan: ((com.example.domain.TermRecoveryPlan) -> Unit)?
+) {
+    val appearance = LocalAppAppearance.current
+    val hasInsufficient = plan.items.any { it.currentAverage < 6.0 }
+    val cardAccent = when {
+        hasInsufficient -> GlassError
+        plan.items.isNotEmpty() -> androidx.compose.ui.graphics.Color(0xFFFFAA00)
+        else -> appearance.tertiaryAccent
+    }
+
+    val presets = remember(today) {
+        val defaultEnd = ProfessionalToolsEngine.suggestDefaultTermEndDate(today)
+        val q1Year = if (today.month >= 9) today.year + 1 else today.year
+        val q1End = AppDate(q1Year, 1, 31)
+        val yearEnd = AppDate(q1Year, 6, 8)
+        listOf(
+            defaultEnd to if (defaultEnd.month == 1) "Fine 1º Q (31 Gen)" else "Fine Anno (8 Giu)",
+            q1End to "31 Gen",
+            yearEnd to "8 Giu"
+        ).distinctBy { it.first }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidGlassSurface(
+                shape = RoundedCornerShape(22.dp),
+                cornerRadius = 22.dp,
+                tintColor = cardAccent,
+                baseAlpha = if (hasInsufficient) 0.10f else 0f,
+                highlightAlpha = 0.56f,
+                borderWidth = 1.05.dp
+            )
+            .padding(14.dp)
+            .testTag("term_recovery_plan_card"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Piano Recupero Fine Quadrimestre",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = plan.summaryMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (hasInsufficient) GlassError else TextSecondary
+                )
+            }
+            Text(
+                text = "${plan.daysRemaining}g",
+                style = MaterialTheme.typography.titleMedium,
+                color = cardAccent,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            presets.forEach { (presetDate, label) ->
+                val active = presetDate == selectedTermEndDate
+                FilterChip(
+                    selected = active,
+                    onClick = { onSelectTermEndDate(presetDate) },
+                    label = { Text(label) },
+                    colors = transparentGlassFilterChipColors(cardAccent),
+                    border = transparentGlassFilterChipBorder(active, cardAccent)
+                )
+            }
+        }
+
+        plan.items.take(4).forEach { item ->
+            val avgTxt = String.format(Locale.ITALIAN, "%.2f", item.currentAverage)
+            val neededTxt = item.neededNextGradeForPass?.let { CalendarEvent.formatItalianGrade(it) } ?: "6"
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlassSurface(
+                        shape = RoundedCornerShape(14.dp),
+                        cornerRadius = 14.dp,
+                        tintColor = cardAccent,
+                        baseAlpha = 0.08f
+                    )
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${item.subject} · Media $avgTxt",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${item.urgencyLabel} · Serve $neededTxt al prossimo voto · ${item.recommendedWeeklyHours}h/sett",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                        maxLines = 2
+                    )
+                }
+            }
+        }
+
+        if (plan.items.isNotEmpty() && onScheduleTermPlan != null) {
+            GlassPrimaryCtaPill(
+                text = "Pianifica Recupero Prioritario",
+                accent = cardAccent,
+                leadingIcon = Icons.Rounded.EventAvailable,
+                onClick = { onScheduleTermPlan(plan) },
+                height = 46.dp,
+                cornerRadius = 14.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("schedule_term_recovery_button")
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GradeTargetSimulatorCard(
+    allEvents: List<CalendarEvent>,
+    subjectSummaries: List<SubjectGradeSummary>,
+    knownSubjects: List<String>,
+    reduceMotion: Boolean,
+    onScheduleRecoverySession: ((subject: String, targetGrade: Double) -> Unit)? = null
+) {
+    val appearance = LocalAppAppearance.current
+    val scopeChoices = remember(subjectSummaries, knownSubjects) {
+        val subjects = (subjectSummaries.map { it.subject } + knownSubjects)
+            .distinctBy { it.lowercase() }
+            .take(8)
+        listOf("Media generale") + subjects
+    }
+    var selectedScope by remember { mutableStateOf("Media generale") }
+    var targetAverage by remember { mutableDoubleStateOf(7.0) }
+    var remainingTests by remember { mutableIntStateOf(1) }
+    var whatIfNextGrade by remember { mutableDoubleStateOf(7.0) }
+    var whatIfActive by remember { mutableStateOf(true) }
+    var hypotheticalGrades by remember { mutableStateOf<List<Double>>(emptyList()) }
+
+    val baseGrades = remember(allEvents, selectedScope) {
+        if (selectedScope == "Media generale") {
+            allEvents.mapNotNull { it.grade?.takeIf { g -> g in 1.0..10.0 } }
+        } else {
+            allEvents.filter { ev ->
+                val sub = ev.effectiveSubject() ?: SmartEventParser.detectSubject(ev.title, ev.categoryEnum)
+                sub != null && sub.equals(selectedScope, ignoreCase = true)
+            }.mapNotNull { it.grade?.takeIf { g -> g in 1.0..10.0 } }
+        }
+    }
+
+    val effectiveSimulated = remember(whatIfActive, whatIfNextGrade, hypotheticalGrades) {
+        if (whatIfActive) listOf(whatIfNextGrade) + hypotheticalGrades else hypotheticalGrades
+    }
+
+    val simResult = remember(baseGrades, effectiveSimulated, targetAverage, remainingTests) {
+        ProfessionalToolsEngine.simulateGrades(
+            currentGrades = baseGrades,
+            hypotheticalGrades = effectiveSimulated,
+            targetAverage = targetAverage,
+            remainingTestsCount = remainingTests
+        )
+    }
+
+    val neededBaseOnly = remember(baseGrades, targetAverage, remainingTests) {
+        ProfessionalToolsEngine.simulateGrades(
+            currentGrades = baseGrades,
+            hypotheticalGrades = emptyList(),
+            targetAverage = targetAverage,
+            remainingTestsCount = remainingTests
+        )
+    }
+
+    val neededGrade = neededBaseOnly.neededAverageOnRemaining
+    val (safetyLabel, accent) = when {
+        simResult.targetMet -> "Al sicuro · Obiettivo centrato" to appearance.tertiaryAccent
+        neededGrade != null && neededGrade <= 8.25 -> "Recuperabile con costanza" to appearance.secondaryAccent
+        else -> "Zona critica · Serve recupero" to GlassError
+    }
+
+    val recoveryTargetSubject = if (selectedScope != "Media generale") {
+        selectedScope
+    } else {
+        subjectSummaries.minByOrNull { it.average }?.subject ?: knownSubjects.firstOrNull() ?: "Studio Generale"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidGlassSurface(
+                shape = RoundedCornerShape(22.dp),
+                cornerRadius = 22.dp,
+                tintColor = accent,
+                baseAlpha = 0f,
+                highlightAlpha = 0.54f,
+                borderWidth = 1.05.dp
+            )
+            .padding(14.dp)
+            .testTag("grade_target_simulator_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoGraph,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column {
+                    Text(
+                        text = "Calcolatore «Salva-Media» (What-If)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = safetyLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+
+        // Scope picker
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            scopeChoices.forEach { scope ->
+                val isSel = selectedScope == scope
+                FilterChip(
+                    selected = isSel,
+                    onClick = { selectedScope = scope },
+                    label = { Text(scope) },
+                    colors = transparentGlassFilterChipColors(appearance.primaryAccent),
+                    border = transparentGlassFilterChipBorder(isSel, appearance.primaryAccent),
+                    modifier = Modifier.liquidJelly(reduceMotion = reduceMotion, squishAmount = 0.06f)
+                )
+            }
+        }
+
+        // Interactive What-If Next Test Slider (Salva-Media)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .liquidGlassSurface(
+                    shape = RoundedCornerShape(16.dp),
+                    cornerRadius = 16.dp,
+                    tintColor = appearance.primaryAccent,
+                    baseAlpha = 0.10f,
+                    borderWidth = 0.85.dp
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Se alla prossima prova prendo:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextSecondary
+                )
+                FilterChip(
+                    selected = whatIfActive,
+                    onClick = { whatIfActive = !whatIfActive },
+                    label = {
+                        Text(
+                            text = if (whatIfActive) CalendarEvent.formatItalianGrade(whatIfNextGrade) else "Disattivato",
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    },
+                    colors = transparentGlassFilterChipColors(appearance.tertiaryAccent),
+                    border = transparentGlassFilterChipBorder(whatIfActive, appearance.tertiaryAccent)
+                )
+            }
+
+            Slider(
+                value = whatIfNextGrade.toFloat(),
+                onValueChange = { raw ->
+                    whatIfActive = true
+                    whatIfNextGrade = ((raw * 4f).roundToInt() / 4.0).coerceIn(3.0, 10.0)
+                },
+                valueRange = 3.0f..10.0f,
+                steps = 27,
+                colors = SliderDefaults.colors(
+                    thumbColor = appearance.tertiaryAccent,
+                    activeTrackColor = appearance.tertiaryAccent,
+                    inactiveTrackColor = GlassWhite.copy(alpha = 0.16f)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("what_if_next_grade_slider")
+            )
+        }
+
+        // Target & remaining tests controls
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Obiettivo:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextSecondary
+                )
+                IconButton(
+                    onClick = { targetAverage = (targetAverage - 0.25).coerceAtLeast(5.0) },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Icon(Icons.Rounded.Remove, contentDescription = "Abbassa obiettivo simulatore", tint = TextPrimary)
+                }
+                Text(
+                    text = CalendarEvent.formatItalianGrade(targetAverage),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = accent,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                IconButton(
+                    onClick = { targetAverage = (targetAverage + 0.25).coerceAtMost(10.0) },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Alza obiettivo simulatore", tint = accent)
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                listOf(1, 2, 3).forEach { count ->
+                    val active = remainingTests == count
+                    FilterChip(
+                        selected = active,
+                        onClick = { remainingTests = count },
+                        label = { Text(if (count == 1) "1 prova" else "$count prove") },
+                        colors = transparentGlassFilterChipColors(appearance.tertiaryAccent),
+                        border = transparentGlassFilterChipBorder(active, appearance.tertiaryAccent)
+                    )
+                }
+            }
+        }
+
+        // Extra hypothetical grades
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (hypotheticalGrades.isEmpty()) {
+                        "Aggiungi altre prove simulate (opzionale):"
+                    } else {
+                        "Prove extra (${hypotheticalGrades.size}/3):"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary
+                )
+                if (hypotheticalGrades.isNotEmpty()) {
+                    Text(
+                        text = "Azzera",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = GlassError,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { hypotheticalGrades = emptyList() }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            if (hypotheticalGrades.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    hypotheticalGrades.forEachIndexed { idx, g ->
+                        FilterChip(
+                            selected = true,
+                            onClick = {
+                                hypotheticalGrades = hypotheticalGrades.toMutableList().apply { removeAt(idx) }
+                            },
+                            label = { Text("+ ${CalendarEvent.formatItalianGrade(g)}") },
+                            trailingIcon = {
+                                Icon(Icons.Rounded.Close, contentDescription = "Rimuovi voto simulato", modifier = Modifier.size(14.dp))
+                            },
+                            colors = transparentGlassFilterChipColors(appearance.tertiaryAccent),
+                            border = transparentGlassFilterChipBorder(true, appearance.tertiaryAccent)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(5.0, 6.0, 6.5, 7.0, 7.5, 8.0, 9.0, 10.0).forEach { g ->
+                    FilterChip(
+                        selected = false,
+                        enabled = hypotheticalGrades.size < 3,
+                        onClick = {
+                            if (hypotheticalGrades.size < 3) {
+                                hypotheticalGrades = hypotheticalGrades + g
+                            }
+                        },
+                        label = { Text("+${CalendarEvent.formatItalianGrade(g)}") },
+                        colors = transparentGlassFilterChipColors(appearance.primaryAccent),
+                        border = transparentGlassFilterChipBorder(false, appearance.primaryAccent)
+                    )
+                }
+            }
+        }
+
+        // Live Before -> After Result + Risk Gauge
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .liquidGlassSurface(
+                    shape = RoundedCornerShape(14.dp),
+                    cornerRadius = 14.dp,
+                    tintColor = accent,
+                    baseAlpha = 0.14f,
+                    borderWidth = 0.9.dp
+                )
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            val currentTxt = simResult.currentAverage?.let { String.format(Locale.ITALIAN, "%.2f", it) } ?: "—"
+            val resultTxt = simResult.resultingAverage?.let { String.format(Locale.ITALIAN, "%.2f", it) } ?: "—"
+            val delta = if (simResult.currentAverage != null && simResult.resultingAverage != null) {
+                simResult.resultingAverage - simResult.currentAverage
+            } else null
+            val deltaTxt = delta?.let { d ->
+                val sign = if (d >= 0) "+" else ""
+                " ($sign${String.format(Locale.ITALIAN, "%.2f", d)})"
+            }.orEmpty()
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Attuale: $currentTxt",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextSecondary
+                )
+                Text(
+                    text = "Nuova media: $resultTxt$deltaTxt",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = accent,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+
+            LinearProgressIndicator(
+                progress = { (((simResult.resultingAverage ?: 0.0) / 10.0).toFloat()).coerceIn(0f, 1f) },
+                color = accent,
+                trackColor = GlassWhite.copy(alpha = 0.14f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(4.dp))
+            )
+
+            Text(
+                text = simResult.statusText,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextPrimary,
+                fontWeight = FontWeight.Medium
+            )
+        }
+
+        if (onScheduleRecoverySession != null) {
+            GlassSecondaryCtaPill(
+                text = "Pianifica recupero $recoveryTargetSubject (45m)",
+                accent = accent,
+                leadingIcon = Icons.Rounded.EventAvailable,
+                onClick = { onScheduleRecoverySession(recoveryTargetSubject, targetAverage) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("what_if_schedule_recovery_button")
+            )
+        }
     }
 }
 

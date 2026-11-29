@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Assignment
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -38,9 +39,13 @@ import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Traffic
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -67,13 +72,20 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.StudyFocusSession
+import com.example.data.StudyToolsStore
 import com.example.domain.DailyWorkloadBar
+import com.example.domain.ProfessionalToolsEngine
+import com.example.domain.RescheduleMove
+import com.example.domain.StressDaySummary
+import com.example.domain.StressLevel
 import com.example.domain.StudyStatsCalculator
 import com.example.domain.StudyStatsSummary
 import com.example.model.AppDate
 import com.example.model.CalendarEvent
 import com.example.model.EventCategory
 import com.example.model.SchoolScheduleSettings
+import com.example.ui.components.GlassSecondaryCtaPill
 import com.example.ui.components.LocalLiquidGlassState
 import com.example.ui.components.liquidGlassSurface
 import com.example.ui.components.liquidJelly
@@ -107,7 +119,10 @@ fun SearchAndStatsView(
     onShareEvent: (CalendarEvent) -> Unit,
     onQuickDelete: (CalendarEvent) -> Unit,
     onOpenDateInCalendar: (AppDate) -> Unit,
-    onOpenGrades: (() -> Unit)? = null
+    onOpenGrades: (() -> Unit)? = null,
+    focusSessions: List<StudyFocusSession> = emptyList(),
+    onOpenFocusTimer: (() -> Unit)? = null,
+    onApplyStressRebalance: ((List<RescheduleMove>) -> Unit)? = null
 ) {
     val appearance = LocalAppAppearance.current
     val reduceMotion = LocalLiquidGlassState.current.reduceMotion
@@ -312,6 +327,36 @@ fun SearchAndStatsView(
                     onSelectCategory = { cat ->
                         selectedCategory = cat
                     }
+                )
+            }
+
+            item(key = "stats_focus_pomodoro") {
+                FocusStudyStatsCard(
+                    focusSessions = focusSessions,
+                    today = today,
+                    reduceMotion = reduceMotion,
+                    onOpenFocusTimer = onOpenFocusTimer
+                )
+            }
+
+            item(key = "stats_stress_radar_14") {
+                StressRadar14Card(
+                    allEvents = allEvents,
+                    schedule = schedule,
+                    today = today,
+                    reduceMotion = reduceMotion,
+                    onSelectDay = onOpenDateInCalendar,
+                    onApplyRebalance = onApplyStressRebalance
+                )
+            }
+
+            item(key = "stats_weekly_conflicts") {
+                WeeklyInsightsAndConflictsCard(
+                    allEvents = allEvents,
+                    schedule = schedule,
+                    today = today,
+                    reduceMotion = reduceMotion,
+                    onOpenDateInCalendar = onOpenDateInCalendar
                 )
             }
         } else {
@@ -800,6 +845,514 @@ private fun CategoryBreakdownCard(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FocusStudyStatsCard(
+    focusSessions: List<StudyFocusSession>,
+    today: AppDate,
+    reduceMotion: Boolean,
+    onOpenFocusTimer: (() -> Unit)? = null
+) {
+    val appearance = LocalAppAppearance.current
+    val summary = remember(focusSessions, today) {
+        StudyToolsStore.aggregateFocusStats(focusSessions, today)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidGlassSurface(
+                shape = RoundedCornerShape(22.dp),
+                cornerRadius = 22.dp,
+                tintColor = appearance.tertiaryAccent,
+                baseAlpha = 0f,
+                highlightAlpha = 0.50f
+            )
+            .padding(16.dp)
+            .testTag("stats_focus_summary_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Timer,
+                    contentDescription = null,
+                    tint = appearance.tertiaryAccent,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column {
+                    Text(
+                        text = "Ore di Studio Focus",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${summary.totalSessions} sessioni completate",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                }
+            }
+            if (onOpenFocusTimer != null) {
+                GlassSecondaryCtaPill(
+                    text = "Avvia Focus",
+                    accent = appearance.tertiaryAccent,
+                    leadingIcon = Icons.Rounded.Timer,
+                    onClick = onOpenFocusTimer,
+                    height = 40.dp,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.testTag("stats_start_focus_button")
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            StatMiniPill("Oggi", "${summary.todayMinutes}m", appearance.tertiaryAccent)
+            StatMiniPill("7 giorni", "${summary.weekMinutes}m", appearance.primaryAccent)
+            StatMiniPill("Totale", "${summary.totalMinutes}m", appearance.secondaryAccent)
+        }
+
+        if (summary.minutesBySubject.isEmpty()) {
+            Text(
+                text = "Completa una sessione Pomodoro per tracciare i minuti per materia.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+        } else {
+            val maxMin = summary.minutesBySubject.maxOf { it.second }.coerceAtLeast(1)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                summary.minutesBySubject.take(4).forEach { (subject, mins) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = subject,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "$mins min",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = appearance.tertiaryAccent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { (mins.toFloat() / maxMin.toFloat()).coerceIn(0f, 1f) },
+                            color = appearance.tertiaryAccent,
+                            trackColor = GlassWhite.copy(alpha = 0.12f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StressRadar14Card(
+    allEvents: List<CalendarEvent>,
+    schedule: SchoolScheduleSettings,
+    today: AppDate,
+    reduceMotion: Boolean,
+    onSelectDay: (AppDate) -> Unit,
+    onApplyRebalance: ((List<RescheduleMove>) -> Unit)?
+) {
+    val appearance = LocalAppAppearance.current
+    val report = remember(allEvents, schedule, today) {
+        ProfessionalToolsEngine.computeStressRadar14Days(today, allEvents, schedule)
+    }
+
+    fun stressColor(level: StressLevel): Color = when (level) {
+        StressLevel.GREEN -> appearance.tertiaryAccent
+        StressLevel.YELLOW -> appearance.secondaryAccent
+        StressLevel.RED -> GlassError
+    }
+
+    val headerTint = when {
+        report.redDaysCount > 0 -> GlassError
+        report.yellowDaysCount >= 2 -> appearance.secondaryAccent
+        else -> appearance.tertiaryAccent
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidGlassSurface(
+                shape = RoundedCornerShape(22.dp),
+                cornerRadius = 22.dp,
+                tintColor = headerTint,
+                baseAlpha = 0f,
+                highlightAlpha = 0.52f,
+                borderWidth = 1.05.dp
+            )
+            .padding(16.dp)
+            .testTag("stress_radar_14_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Traffic,
+                    contentDescription = null,
+                    tint = headerTint,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column {
+                    Text(
+                        text = "Semaforo «Settimana Impossibile»",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Radar stress prossimi 14 giorni",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                }
+            }
+        }
+
+        // Week 1 & Week 2 Traffic-Light Summary Pills
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(
+                "Prossimi 7 gg" to report.week1Level,
+                "Settimana 2" to report.week2Level
+            ).forEach { (label, level) ->
+                val c = stressColor(level)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .liquidGlassSurface(
+                            shape = RoundedCornerShape(12.dp),
+                            cornerRadius = 12.dp,
+                            tintColor = c,
+                            baseAlpha = 0.14f,
+                            borderWidth = 0.9.dp
+                        )
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(label, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(c)
+                        )
+                        Text(
+                            text = level.labelItalian,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = c,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        // 14-day heatmap grid (2 rows of 7 days)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            report.days.chunked(7).forEachIndexed { weekIdx, weekDays ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    weekDays.forEach { day: StressDaySummary ->
+                        val c = stressColor(day.level)
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .liquidJelly(reduceMotion = reduceMotion, squishAmount = 0.08f)
+                                .liquidGlassSurface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    cornerRadius = 12.dp,
+                                    tintColor = c,
+                                    baseAlpha = if (day.stressScore > 0) 0.16f else 0.06f,
+                                    borderWidth = if (day.level == StressLevel.RED) 1.15.dp else 0.75.dp
+                                )
+                                .clickable { onSelectDay(day.date) }
+                                .padding(vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            val shortDay = when (day.date.dayOfWeek()) {
+                                1 -> "Lun"
+                                2 -> "Mar"
+                                3 -> "Mer"
+                                4 -> "Gio"
+                                5 -> "Ven"
+                                6 -> "Sab"
+                                else -> "Dom"
+                            }
+                            Text(
+                                text = shortDay,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = TextSecondary
+                            )
+                            Text(
+                                text = day.date.day.toString(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(c)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Text(
+            text = report.summaryMessage,
+            style = MaterialTheme.typography.bodySmall,
+            color = TextPrimary,
+            fontWeight = FontWeight.Medium
+        )
+
+        if (report.suggestedMoves.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlassSurface(
+                        shape = RoundedCornerShape(14.dp),
+                        cornerRadius = 14.dp,
+                        tintColor = appearance.tertiaryAccent,
+                        baseAlpha = 0.10f,
+                        borderWidth = 0.85.dp
+                    )
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "Piano automatico salva-settimana:",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = appearance.tertiaryAccent,
+                    fontWeight = FontWeight.Bold
+                )
+                report.suggestedMoves.take(3).forEach { move ->
+                    val timeTxt = move.suggestedStartTime?.formatHHmm()?.let { " ore $it" }.orEmpty()
+                    Text(
+                        text = "• ${move.eventTitle}: ${move.fromDate.formatItalianShort()} → ${move.toDate.formatItalianShort()}$timeTxt",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (onApplyRebalance != null) {
+                GlassSecondaryCtaPill(
+                    text = "Alleggerisci e ridistribuisci (${report.suggestedMoves.size})",
+                    accent = appearance.tertiaryAccent,
+                    leadingIcon = Icons.Rounded.AutoFixHigh,
+                    onClick = { onApplyRebalance(report.suggestedMoves) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("stress_radar_rebalance_button")
+                )
+            }
+        }
+    }
+}
+
+private data class UpcomingConflictItem(
+    val date: AppDate,
+    val eventTitle: String,
+    val conflictTitle: String,
+    val timeLabel: String
+)
+
+@Composable
+private fun WeeklyInsightsAndConflictsCard(
+    allEvents: List<CalendarEvent>,
+    schedule: SchoolScheduleSettings,
+    today: AppDate,
+    reduceMotion: Boolean,
+    onOpenDateInCalendar: (AppDate) -> Unit
+) {
+    val appearance = LocalAppAppearance.current
+    val overload = remember(allEvents, today) {
+        ProfessionalToolsEngine.analyzeWeeklyOverload(today, allEvents)
+    }
+    val upcomingConflicts = remember(allEvents, schedule, today) {
+        val found = mutableListOf<UpcomingConflictItem>()
+        val seenPairs = HashSet<String>()
+        for (offset in 0..6) {
+            val date = today.plusDays(offset)
+            val timedEvents = allEvents.filter { ev ->
+                !ev.completed && !ev.allDay && ev.occursOn(date) && ev.startAppTime != null
+            }
+            timedEvents.forEach { ev ->
+                val startT = ev.startAppTime ?: return@forEach
+                val conflicts = ProfessionalToolsEngine.findTimeConflicts(
+                    date = date,
+                    startTime = startT,
+                    endTime = ev.endAppTime,
+                    excludeEventId = ev.id,
+                    events = allEvents,
+                    schedule = schedule
+                )
+                conflicts.forEach { c ->
+                    val pairKey = listOf(ev.title, c.title).sorted().joinToString("|") + "@${date.toIsoString()}"
+                    if (seenPairs.add(pairKey)) {
+                        found.add(
+                            UpcomingConflictItem(
+                                date = date,
+                                eventTitle = ev.title,
+                                conflictTitle = c.title,
+                                timeLabel = "${c.startTime.formatHHmm()}–${c.endTime.formatHHmm()}"
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        found.take(4)
+    }
+
+    val tint = if (upcomingConflicts.isNotEmpty() || overload?.isOverloaded == true) {
+        GlassError
+    } else {
+        appearance.primaryAccent
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidGlassSurface(
+                shape = RoundedCornerShape(22.dp),
+                cornerRadius = 22.dp,
+                tintColor = tint,
+                baseAlpha = 0f,
+                highlightAlpha = 0.48f
+            )
+            .padding(16.dp)
+            .testTag("stats_weekly_conflicts_card"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.WarningAmber,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(19.dp)
+            )
+            Text(
+                text = "Controllo Conflitti & Carico",
+                style = MaterialTheme.typography.titleMedium,
+                color = TextPrimary,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        if (overload != null) {
+            Text(
+                text = overload.message,
+                style = MaterialTheme.typography.bodySmall,
+                color = appearance.secondaryAccent,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        if (upcomingConflicts.isEmpty()) {
+            Text(
+                text = "Nessuna sovrapposizione oraria nei prossimi 7 giorni.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+        } else {
+            upcomingConflicts.forEach { item ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .liquidJelly(reduceMotion = reduceMotion, squishAmount = 0.05f)
+                        .liquidGlassSurface(
+                            shape = RoundedCornerShape(12.dp),
+                            cornerRadius = 12.dp,
+                            tintColor = GlassError,
+                            baseAlpha = 0.12f,
+                            borderWidth = 0.8.dp
+                        )
+                        .clickable { onOpenDateInCalendar(item.date) }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${item.eventTitle} ↔ ${item.conflictTitle}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${item.date.formatItalianShort()} · ${item.timeLabel}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = GlassError
+                        )
+                    }
+                    Text(
+                        text = "Apri",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = appearance.skyHighlight,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

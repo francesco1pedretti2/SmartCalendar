@@ -1,4 +1,21 @@
 <resources>
     <string name="app_name">SmartCalendar</string>
     <string name="widget_description">Prossimi eventi e impegni scolastici su SmartCalendar</string>
+    <string name="countdown_widget_description">Conto alla rovescia verifiche e prossima lezione su SmartCalendar</string>
+    <string name="notif_action_snooze_15m">Rinvia tra 15 min</string>
+    <string name="notif_action_complete_event">Completa evento</string>
+    <string name="notif_action_pause">Pausa</string>
+    <string name="notif_action_resume">Riprendi</string>
+    <string name="notif_action_stop">Stop</string>
+    <string name="notif_action_unpin_live">Rimuovi Live</string>
+    <string name="shortcut_new_event_short">Nuovo evento</string>
+    <string name="shortcut_new_event_long">Aggiungi compito o verifica</string>
+    <string name="shortcut_start_focus_short">Focus 25m</string>
+    <string name="shortcut_start_focus_long">Avvia Focus su Now Bar</string>
+    <string name="shortcut_pin_now_bar_short">Fissa Now Bar</string>
+    <string name="shortcut_pin_now_bar_long">Fissa prossima lezione o verifica</string>
+    <string name="shortcut_timetable_short">Orario e Zaino</string>
+    <string name="shortcut_timetable_long">Apri orario scolastico e zaino</string>
+    <string name="tile_focus_label">Focus Studio</string>
+    <string name="tile_now_bar_label">Now Bar Live</string>
 </resources>

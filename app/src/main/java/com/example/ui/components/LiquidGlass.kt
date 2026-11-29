@@ -471,6 +471,42 @@ fun LiquidAuroraContainer(
                 val primaryOrbColor = primaryOrbColorState.value
                 val secondaryOrbColor = secondaryOrbColorState.value
 
+                if (appearance.amoledBlackEnabled) {
+                    drawRect(color = Color.Black)
+                    val orb1Center = Offset(
+                        x = w * 0.22f + (cos(driftPhase) * (w * 0.06f)) * motionScale,
+                        y = h * 0.14f + (sin(driftPhase) * (h * 0.04f)) * motionScale
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                primaryOrbColor.copy(alpha = 0.055f),
+                                Color.Transparent
+                            ),
+                            center = orb1Center,
+                            radius = (w * 0.62f).coerceAtLeast(80f)
+                        ),
+                        radius = (w * 0.62f).coerceAtLeast(80f),
+                        center = orb1Center
+                    )
+                    if (!reduceMotion && press > 0.01f) {
+                        val touchRadius = (w * (0.28f + press * 0.12f)).coerceAtLeast(48f)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    appearance.skyHighlight.copy(alpha = press * 0.10f),
+                                    Color.Transparent
+                                ),
+                                center = smoothTouch,
+                                radius = touchRadius
+                            ),
+                            radius = touchRadius,
+                            center = smoothTouch
+                        )
+                    }
+                    return@Canvas
+                }
+
                 if (runtimeShader != null && auroraShaderBrush != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && w > 0f && h > 0f) {
                     val shaderDrawn = runCatching {
                         runtimeShader.setFloatUniform("uResolution", w, h)

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_new_event"
+        android:enabled="true"
+        android:icon="@drawable/ic_notif_live"
+        android:shortcutShortLabel="@string/shortcut_new_event_short"
+        android:shortcutLongLabel="@string/shortcut_new_event_long">
+        <intent
+            android:action="com.example.action.SHORTCUT_NEW_EVENT"
+            android:targetPackage="com.aistudio.scuolaglass.kxmzqr"
+            android:targetClass="com.example.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_start_focus"
+        android:enabled="true"
+        android:icon="@drawable/ic_notif_play"
+        android:shortcutShortLabel="@string/shortcut_start_focus_short"
+        android:shortcutLongLabel="@string/shortcut_start_focus_long">
+        <intent
+            android:action="com.example.action.SHORTCUT_START_FOCUS"
+            android:targetPackage="com.aistudio.scuolaglass.kxmzqr"
+            android:targetClass="com.example.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_pin_now_bar"
+        android:enabled="true"
+        android:icon="@drawable/ic_notif_live"
+        android:shortcutShortLabel="@string/shortcut_pin_now_bar_short"
+        android:shortcutLongLabel="@string/shortcut_pin_now_bar_long">
+        <intent
+            android:action="com.example.action.SHORTCUT_PIN_NOW_BAR"
+            android:targetPackage="com.aistudio.scuolaglass.kxmzqr"
+            android:targetClass="com.example.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_timetable"
+        android:enabled="true"
+        android:icon="@drawable/ic_notif_complete"
+        android:shortcutShortLabel="@string/shortcut_timetable_short"
+        android:shortcutLongLabel="@string/shortcut_timetable_long">
+        <intent
+            android:action="com.example.action.SHORTCUT_TIMETABLE"
+            android:targetPackage="com.aistudio.scuolaglass.kxmzqr"
+            android:targetClass="com.example.MainActivity" />
+    </shortcut>
+</shortcuts>

@@ -91,7 +91,7 @@ enum class AppThemePreset(
 
     companion object {
         fun fromRaw(raw: String?): AppThemePreset =
-            entries.firstOrNull { it.name == raw } ?: DIAMOND_CYAN
+            entries.firstOrNull { it.name == raw } ?: PIXEL_GLITCH
     }
 }
 
@@ -160,7 +160,7 @@ object CrystalColorPalette {
 
 @Immutable
 data class AppAppearance(
-    val themePreset: AppThemePreset = AppThemePreset.DIAMOND_CYAN,
+    val themePreset: AppThemePreset = AppThemePreset.PIXEL_GLITCH,
     val customPrimaryHex: String? = null,
     val customSecondaryHex: String? = null,
     val examColorHex: String? = null,
@@ -171,7 +171,8 @@ data class AppAppearance(
     val calendarDensity: CalendarDensity = CalendarDensity.STANDARD,
     val showMonthEventTitles: Boolean = true,
     val startWeekOnSunday: Boolean = false,
-    val defaultViewMode: CalendarViewMode = CalendarViewMode.MONTH
+    val defaultViewMode: CalendarViewMode = CalendarViewMode.MONTH,
+    val amoledBlackEnabled: Boolean = false
 ) {
     val isPixelGlitchTheme: Boolean
         get() = themePreset == AppThemePreset.PIXEL_GLITCH
@@ -189,13 +190,13 @@ data class AppAppearance(
         get() = parseHexColor(themePreset.skyHex) ?: AuroraSkyLight
 
     val backgroundDeep: Color
-        get() = parseHexColor(themePreset.deepHex) ?: MidnightDeep
+        get() = if (amoledBlackEnabled) Color(0xFF000000) else (parseHexColor(themePreset.deepHex) ?: MidnightDeep)
 
     val backgroundSurface: Color
-        get() = parseHexColor(themePreset.surfaceHex) ?: MidnightSurface
+        get() = if (amoledBlackEnabled) Color(0xFF050608) else (parseHexColor(themePreset.surfaceHex) ?: MidnightSurface)
 
     val backgroundElevated: Color
-        get() = parseHexColor(themePreset.elevatedHex) ?: MidnightElevated
+        get() = if (amoledBlackEnabled) Color(0xFF0B0D12) else (parseHexColor(themePreset.elevatedHex) ?: MidnightElevated)
 
     fun hexFor(category: EventCategory): String = when (category) {
         EventCategory.EXAM -> examColorHex ?: if (isPixelGlitchTheme) "#FFAA00" else CrystalColorPalette.defaultHexFor(EventCategory.EXAM)
@@ -220,7 +221,7 @@ data class AppAppearance(
     }
 
     fun resetColors(): AppAppearance = copy(
-        themePreset = AppThemePreset.DIAMOND_CYAN,
+        themePreset = AppThemePreset.PIXEL_GLITCH,
         customPrimaryHex = null,
         customSecondaryHex = null,
         examColorHex = null,

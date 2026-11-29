@@ -590,6 +590,7 @@ fun PersonalizationSettingsCard(
     onToggleStartWeekOnSunday: (Boolean) -> Unit,
     onToggleAiCheck: () -> Unit,
     onToggleReduceAnimations: (Boolean) -> Unit,
+    onToggleAmoledBlack: (Boolean) -> Unit = {},
     onResetPersonalization: () -> Unit
 ) {
     Column(
@@ -771,6 +772,15 @@ fun PersonalizationSettingsCard(
                 accent = appearance.primaryAccent,
                 testTag = "toggle_week_sunday",
                 onCheckedChange = onToggleStartWeekOnSunday
+            )
+            GlassHairlineDivider()
+            PersonalizationSwitchTile(
+                title = "Nero puro Super AMOLED (#000000)",
+                subtitle = "Sfondo nero assoluto per risparmiare batteria sullo schermo Galaxy AMOLED",
+                checked = appearance.amoledBlackEnabled,
+                accent = appearance.primaryAccent,
+                testTag = "toggle_amoled_black",
+                onCheckedChange = onToggleAmoledBlack
             )
             GlassHairlineDivider()
             PersonalizationSwitchTile(

@@ -7,11 +7,26 @@ import androidx.lifecycle.viewModelScope
 import com.example.ai.AiAssistantResult
 import com.example.ai.AiCommandAction
 import com.example.ai.AiEventParser
+import com.example.ai.BlackboardAnalysisResult
+import com.example.ai.ExtractedAttendanceItem
+import com.example.ai.ExtractedGradeItem
+import com.example.ai.StudyPlanSessionDraft
+import com.example.data.AttendanceRecord
+import com.example.data.AttendanceType
 import com.example.data.CalendarDataSource
+import com.example.data.FlashcardItem
+import com.example.data.StudyFocusSession
+import com.example.data.StudyNoteItem
+import com.example.data.StudyToolsStore
+import com.example.data.SubjectMaterialItem
 import com.example.data.UiPreferences
 import com.example.domain.ParsedEventDraft
+import com.example.domain.ProfessionalToolsEngine
 import com.example.domain.RecurrenceType
+import com.example.domain.RescheduleMove
+import com.example.domain.SharePackage
 import com.example.domain.SmartEventParser
+import com.example.domain.TermRecoveryPlan
 import com.example.model.AppDate
 import com.example.model.AppTime
 import com.example.model.CalendarEvent
@@ -45,6 +60,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Calendar
+import java.util.UUID
 
 enum class CalendarViewMode {
     MONTH,
@@ -97,8 +113,14 @@ class CalendarViewModel(
     private val todayProvider: () -> AppDate = { AppDate.today() },
     private val enableMidnightTicker: Boolean = true,
     private val isOnlineProvider: () -> Boolean = { true },
-    private val onPrewarmAi: () -> Unit = {}
+    private val onPrewarmAi: () -> Unit = {},
+    private val studyToolsStore: StudyToolsStore? = null,
+    private val onSyncExternalLive: (List<CalendarEvent>, SchoolScheduleSettings) -> Unit = { _, _ -> }
 ) : ViewModel() {
+
+    init {
+        studyToolsStore?.bindUser(currentUserId)
+    }
 
     private val initialToday = todayProvider()
 
@@ -140,6 +162,39 @@ class CalendarViewModel(
     private val _studyReviewPrefill = MutableStateFlow<Pair<String, String?>?>(null)
     val studyReviewPrefill: StateFlow<Pair<String, String?>?> = _studyReviewPrefill.asStateFlow()
 
+    private val _focusTimerPrefill = MutableStateFlow<Pair<String, CalendarEvent?>?>(null)
+    val focusTimerPrefill: StateFlow<Pair<String, CalendarEvent?>?> = _focusTimerPrefill.asStateFlow()
+
+    private val _showStudyPlannerSheet = MutableStateFlow(false)
+    val showStudyPlannerSheet: StateFlow<Boolean> = _showStudyPlannerSheet.asStateFlow()
+
+    private val _studyPlannerPrefillEvent = MutableStateFlow<CalendarEvent?>(null)
+    val studyPlannerPrefillEvent: StateFlow<CalendarEvent?> = _studyPlannerPrefillEvent.asStateFlow()
+
+    private val _showQuickNotesSheet = MutableStateFlow(false)
+    val showQuickNotesSheet: StateFlow<Boolean> = _showQuickNotesSheet.asStateFlow()
+
+    private val _showPdfExportSheet = MutableStateFlow(false)
+    val showPdfExportSheet: StateFlow<Boolean> = _showPdfExportSheet.asStateFlow()
+
+    private val _showSubjectArchiveSheet = MutableStateFlow(false)
+    val showSubjectArchiveSheet: StateFlow<Boolean> = _showSubjectArchiveSheet.asStateFlow()
+
+    private val _showClassmateShareSheet = MutableStateFlow(false)
+    val showClassmateShareSheet: StateFlow<Boolean> = _showClassmateShareSheet.asStateFlow()
+
+    private val _oralSimulatorPrefill = MutableStateFlow<Pair<String, String?>?>(null)
+    val oralSimulatorPrefill: StateFlow<Pair<String, String?>?> = _oralSimulatorPrefill.asStateFlow()
+
+    private val _showBellSprintSheet = MutableStateFlow(false)
+    val showBellSprintSheet: StateFlow<Boolean> = _showBellSprintSheet.asStateFlow()
+
+    private val _showAttendanceSheet = MutableStateFlow(false)
+    val showAttendanceSheet: StateFlow<Boolean> = _showAttendanceSheet.asStateFlow()
+
+    private val _showRegisterPhotoImportSheet = MutableStateFlow(false)
+    val showRegisterPhotoImportSheet: StateFlow<Boolean> = _showRegisterPhotoImportSheet.asStateFlow()
+
     private val _importExportTab = MutableStateFlow<ImportExportTab?>(null)
     val importExportTab: StateFlow<ImportExportTab?> = _importExportTab.asStateFlow()
 
@@ -167,9 +222,41 @@ class CalendarViewModel(
     val schoolMenuExpanded: StateFlow<Boolean> =
         uiPreferences?.schoolMenuExpandedFlow ?: fallbackSchoolMenuExpanded.asStateFlow()
 
+    private val fallbackLiveNowBarEnabled = MutableStateFlow(true)
+    val liveNowBarEnabled: StateFlow<Boolean> =
+        uiPreferences?.liveNowBarEnabledFlow ?: fallbackLiveNowBarEnabled.asStateFlow()
+
+    private val fallbackAutoLiveLessons = MutableStateFlow(false)
+    val autoLiveLessonsEnabled: StateFlow<Boolean> =
+        uiPreferences?.autoLiveLessonsFlow ?: fallbackAutoLiveLessons.asStateFlow()
+
+    private val fallbackClassQuietMode = MutableStateFlow(false)
+    val classQuietModeEnabled: StateFlow<Boolean> =
+        uiPreferences?.classQuietModeEnabledFlow ?: fallbackClassQuietMode.asStateFlow()
+
     private val fallbackAppearance = MutableStateFlow(AppAppearance.Default)
     val appearanceState: StateFlow<AppAppearance> =
         uiPreferences?.appearanceFlow ?: fallbackAppearance.asStateFlow()
+
+    private val fallbackFocusSessions = MutableStateFlow<List<StudyFocusSession>>(emptyList())
+    val focusSessionsState: StateFlow<List<StudyFocusSession>> =
+        studyToolsStore?.focusSessionsFlow ?: fallbackFocusSessions.asStateFlow()
+
+    private val fallbackStudyNotes = MutableStateFlow<List<StudyNoteItem>>(emptyList())
+    val studyNotesState: StateFlow<List<StudyNoteItem>> =
+        studyToolsStore?.studyNotesFlow ?: fallbackStudyNotes.asStateFlow()
+
+    private val fallbackSubjectMaterials = MutableStateFlow<List<SubjectMaterialItem>>(emptyList())
+    val subjectMaterialsState: StateFlow<List<SubjectMaterialItem>> =
+        studyToolsStore?.subjectMaterialsFlow ?: fallbackSubjectMaterials.asStateFlow()
+
+    private val fallbackAttendanceRecords = MutableStateFlow<List<AttendanceRecord>>(emptyList())
+    val attendanceRecordsState: StateFlow<List<AttendanceRecord>> =
+        studyToolsStore?.attendanceRecordsFlow ?: fallbackAttendanceRecords.asStateFlow()
+
+    private val fallbackAnnualSchoolHours = MutableStateFlow(StudyToolsStore.DEFAULT_ANNUAL_SCHOOL_HOURS)
+    val annualSchoolHoursState: StateFlow<Int> =
+        studyToolsStore?.annualSchoolHoursFlow ?: fallbackAnnualSchoolHours.asStateFlow()
 
     private val _aiCheckState = MutableStateFlow<AiCheckState>(AiCheckState.Idle)
     val aiCheckState: StateFlow<AiCheckState> = _aiCheckState.asStateFlow()
@@ -265,6 +352,7 @@ class CalendarViewModel(
                 .collect { (events, sched) ->
                     withContext(Dispatchers.IO) {
                         scheduler.syncReminders(events, sched)
+                        onSyncExternalLive(events, sched)
                     }
                 }
         }
@@ -335,6 +423,24 @@ class CalendarViewModel(
 
     fun consumeWidgetEditorSignal() {
         _openEditorFromWidgetSignal.value = false
+    }
+
+    fun onExternalShortcutAction(action: String, pinNowBarAction: () -> String) {
+        _showSettings.value = false
+        when (action) {
+            "com.example.action.SHORTCUT_NEW_EVENT" -> {
+                _openEditorFromWidgetSignal.value = true
+            }
+            "com.example.action.SHORTCUT_START_FOCUS" -> {
+                _focusTimerPrefill.value = "Studio Generale" to null
+            }
+            "com.example.action.SHORTCUT_PIN_NOW_BAR" -> {
+                _statusBanner.value = pinNowBarAction()
+            }
+            "com.example.action.SHORTCUT_TIMETABLE" -> {
+                _showTimetableSheet.value = true
+            }
+        }
     }
 
     fun setCalendarViewMode(mode: CalendarViewMode) {
@@ -1484,6 +1590,619 @@ class CalendarViewModel(
         _studyReviewPrefill.value = null
     }
 
+    fun openFocusTimerSheet(subject: String = "Studio Generale", linkedEvent: CalendarEvent? = null) {
+        val resolvedSub = subject.trim().ifBlank {
+            linkedEvent?.effectiveSubject() ?: "Studio Generale"
+        }
+        _focusTimerPrefill.value = resolvedSub to linkedEvent
+    }
+
+    fun closeFocusTimerSheet() {
+        _focusTimerPrefill.value = null
+    }
+
+    fun recordFocusSession(
+        subject: String,
+        durationMinutes: Int,
+        linkedEvent: CalendarEvent?
+    ) {
+        val cleanMinutes = durationMinutes.coerceIn(1, 600)
+        val cleanSubject = subject.trim().ifBlank {
+            linkedEvent?.effectiveSubject() ?: "Studio Generale"
+        }
+        val session = StudyFocusSession(
+            id = "focus_${System.currentTimeMillis()}",
+            subject = cleanSubject,
+            eventId = linkedEvent?.id,
+            eventTitle = linkedEvent?.title,
+            durationMinutes = cleanMinutes,
+            dateIso = _currentToday.value.toIsoString(),
+            completedAtMillis = System.currentTimeMillis()
+        )
+        if (studyToolsStore != null) {
+            studyToolsStore.addFocusSession(currentUserId, session)
+        } else {
+            fallbackFocusSessions.value = listOf(session) + fallbackFocusSessions.value
+        }
+        _statusBanner.value = "Sessione Focus salvata: +$cleanMinutes min ($cleanSubject)"
+    }
+
+    fun openStudyPlannerSheet(examEvent: CalendarEvent? = null) {
+        _studyPlannerPrefillEvent.value = examEvent
+        _showStudyPlannerSheet.value = true
+        if (isOnlineProvider()) {
+            onPrewarmAi()
+        }
+    }
+
+    fun closeStudyPlannerSheet() {
+        _showStudyPlannerSheet.value = false
+        _studyPlannerPrefillEvent.value = null
+    }
+
+    fun saveStudyPlanSessions(sessions: List<StudyPlanSessionDraft>) {
+        val selected = sessions.filter { it.selected }
+        if (selected.isEmpty()) return
+        val drafts = selected.map { s ->
+            val checklistEncoded = ChecklistItem.encodeList(
+                s.checklist.mapIndexed { idx, txt ->
+                    ChecklistItem(id = "spchk_${idx}_${txt.hashCode()}", text = txt, done = false)
+                }
+            )
+            ParsedEventDraft(
+                title = s.title,
+                category = EventCategory.HOMEWORK,
+                startDate = s.date,
+                endDate = s.date,
+                allDay = false,
+                startTime = s.startTime,
+                endTime = s.startTime.plusMinutes(s.durationMinutes),
+                notes = s.topicFocus,
+                subject = s.subject,
+                checklist = checklistEncoded
+            )
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = repository.addEventsBatch(currentUserId, drafts)
+            _isSaving.value = false
+            res.onSuccess {
+                _showStudyPlannerSheet.value = false
+                _studyPlannerPrefillEvent.value = null
+                val firstDate = drafts.first().startDate
+                _selectedDate.value = firstDate
+                _visibleMonth.value = firstDate.year to firstDate.month
+                _statusBanner.value = if (drafts.size == 1) {
+                    "Sessione di studio aggiunta al calendario!"
+                } else {
+                    "Piano salvato: ${drafts.size} sessioni aggiunte al calendario!"
+                }
+            }.onFailure { err ->
+                _statusBanner.value = err.localizedMessage ?: "Impossibile salvare il piano di studio"
+            }
+        }
+    }
+
+    fun openQuickNotesSheet() {
+        _showQuickNotesSheet.value = true
+        if (isOnlineProvider()) {
+            onPrewarmAi()
+        }
+    }
+
+    fun closeQuickNotesSheet() {
+        _showQuickNotesSheet.value = false
+    }
+
+    fun saveStudyNote(note: StudyNoteItem) {
+        if (studyToolsStore != null) {
+            studyToolsStore.upsertStudyNote(currentUserId, note)
+        } else {
+            fallbackStudyNotes.value = (listOf(note) + fallbackStudyNotes.value.filterNot { it.id == note.id })
+        }
+        _statusBanner.value = "Appunto e flashcard salvati (${note.flashcards.size} carte)"
+    }
+
+    fun deleteStudyNote(noteId: String) {
+        if (studyToolsStore != null) {
+            studyToolsStore.deleteStudyNote(currentUserId, noteId)
+        } else {
+            fallbackStudyNotes.value = fallbackStudyNotes.value.filterNot { it.id == noteId }
+        }
+        _statusBanner.value = "Appunto eliminato"
+    }
+
+    fun toggleFlashcardMastered(noteId: String, cardId: String) {
+        if (studyToolsStore != null) {
+            studyToolsStore.toggleFlashcardMastered(currentUserId, noteId, cardId)
+        } else {
+            fallbackStudyNotes.value = fallbackStudyNotes.value.map { n ->
+                if (n.id != noteId) n
+                else n.copy(flashcards = n.flashcards.map { c -> if (c.id == cardId) c.copy(mastered = !c.mastered) else c })
+            }
+        }
+    }
+
+    fun reviewFlashcardSm2(noteId: String, cardId: String, quality: Int) {
+        val currentNotes = studyNotesState.value
+        val targetNote = currentNotes.firstOrNull { it.id == noteId } ?: return
+        val targetCard = targetNote.flashcards.firstOrNull { it.id == cardId } ?: return
+        val updatedCard = ProfessionalToolsEngine.reviewFlashcardSm2(
+            card = targetCard,
+            quality = quality,
+            today = _currentToday.value
+        )
+        if (studyToolsStore != null) {
+            studyToolsStore.updateFlashcardItem(currentUserId, noteId, updatedCard)
+        } else {
+            fallbackStudyNotes.value = fallbackStudyNotes.value.map { n ->
+                if (n.id != noteId) n
+                else n.copy(flashcards = n.flashcards.map { c -> if (c.id == cardId) updatedCard else c })
+            }
+        }
+    }
+
+    fun openPdfExportSheet() {
+        _showPdfExportSheet.value = true
+    }
+
+    fun closePdfExportSheet() {
+        _showPdfExportSheet.value = false
+    }
+
+    fun openSubjectArchiveSheet() {
+        _showSubjectArchiveSheet.value = true
+    }
+
+    fun closeSubjectArchiveSheet() {
+        _showSubjectArchiveSheet.value = false
+    }
+
+    fun addSubjectMaterial(item: SubjectMaterialItem) {
+        if (studyToolsStore != null) {
+            studyToolsStore.addSubjectMaterial(currentUserId, item)
+        } else {
+            fallbackSubjectMaterials.value = listOf(item) + fallbackSubjectMaterials.value.filterNot { it.id == item.id }
+        }
+        _statusBanner.value = "Salvato nella cartella ${item.subject}"
+    }
+
+    fun deleteSubjectMaterial(itemId: String) {
+        if (studyToolsStore != null) {
+            studyToolsStore.deleteSubjectMaterial(currentUserId, itemId)
+        } else {
+            fallbackSubjectMaterials.value = fallbackSubjectMaterials.value.filterNot { it.id == itemId }
+        }
+        _statusBanner.value = "Materiale rimosso dalla cartella"
+    }
+
+    fun openClassmateShareSheet() {
+        _showClassmateShareSheet.value = true
+    }
+
+    fun closeClassmateShareSheet() {
+        _showClassmateShareSheet.value = false
+    }
+
+    fun openOralSimulatorSheet(subject: String? = null, topic: String = "") {
+        _oralSimulatorPrefill.value = topic to subject
+        if (isOnlineProvider()) {
+            onPrewarmAi()
+        }
+    }
+
+    fun closeOralSimulatorSheet() {
+        _oralSimulatorPrefill.value = null
+    }
+
+    fun openBellSprintSheet() {
+        _showBellSprintSheet.value = true
+        if (isOnlineProvider()) {
+            onPrewarmAi()
+        }
+    }
+
+    fun closeBellSprintSheet() {
+        _showBellSprintSheet.value = false
+    }
+
+    fun applyStressRebalance(moves: List<RescheduleMove>) {
+        if (moves.isEmpty()) return
+        val currentEvents = (eventsState.value as? UiState.Success)?.data ?: return
+        val eventMap = currentEvents.associateBy { it.id }
+        viewModelScope.launch {
+            _isSaving.value = true
+            var movedCount = 0
+            var lastError: String? = null
+            for (move in moves) {
+                val ev = eventMap[move.eventId] ?: continue
+                val res = repository.updateEvent(
+                    userId = currentUserId,
+                    eventId = ev.id,
+                    title = ev.title,
+                    category = ev.categoryEnum,
+                    startDate = move.toDate.toIsoString(),
+                    endDate = move.toDate.toIsoString(),
+                    allDay = move.suggestedStartTime == null,
+                    startTime = move.suggestedStartTime?.formatHHmm() ?: ev.startTime,
+                    endTime = move.suggestedEndTime?.formatHHmm() ?: ev.endTime,
+                    notes = ev.notes,
+                    completed = ev.completed,
+                    recurrenceLabel = ev.recurrenceLabel,
+                    customAlerts = ev.customAlerts,
+                    attachments = ev.attachments,
+                    checklist = ev.checklist,
+                    subject = ev.subject,
+                    grade = ev.grade
+                )
+                if (res.isSuccess) {
+                    movedCount++
+                } else {
+                    lastError = res.exceptionOrNull()?.localizedMessage
+                }
+            }
+            _isSaving.value = false
+            _statusBanner.value = when {
+                movedCount > 0 ->
+                    "Settimana alleggerita: $movedCount ${if (movedCount == 1) "impegno spostato" else "impegni spostati"} nei pomeriggi più liberi!"
+                lastError != null -> lastError
+                else -> "Nessun impegno spostabile trovato"
+            }
+        }
+    }
+
+    fun scheduleRecoveryStudySession(subject: String, targetGrade: Double) {
+        val currentEvents = (eventsState.value as? UiState.Success)?.data ?: emptyList()
+        val sched = scheduleState.value
+        val todayNow = _currentToday.value
+        val slot = ProfessionalToolsEngine.findLightestRecoverySlot(
+            today = todayNow,
+            events = currentEvents,
+            schedule = sched,
+            durationMinutes = 45
+        )
+        if (slot == null) {
+            _statusBanner.value = "Nessuno slot pomeridiano libero trovato nei prossimi 7 giorni"
+            return
+        }
+        val cleanSubject = subject.trim().take(50).ifBlank { "Studio Generale" }
+        val targetLabel = CalendarEvent.formatItalianGrade(targetGrade)
+        val draft = ParsedEventDraft(
+            title = "Recupero $cleanSubject (Obiettivo $targetLabel)",
+            category = EventCategory.HOMEWORK,
+            startDate = slot.date,
+            endDate = slot.date,
+            allDay = false,
+            startTime = slot.startTime,
+            endTime = slot.endTime,
+            notes = "Sessione mirata Salva-Media per portare $cleanSubject verso il $targetLabel.",
+            subject = cleanSubject,
+            checklist = ChecklistItem.encodeList(
+                listOf(
+                    ChecklistItem("rec_1", "Ripassa gli errori dell'ultima verifica", false),
+                    ChecklistItem("rec_2", "Svolgi 3 esercizi o simulazione orale", false)
+                )
+            )
+        )
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = repository.addEventsBatch(currentUserId, listOf(draft))
+            _isSaving.value = false
+            res.onSuccess {
+                _selectedDate.value = slot.date
+                _visibleMonth.value = slot.date.year to slot.date.month
+                _statusBanner.value = "Recupero $cleanSubject fissato: ${slot.date.formatItalianShort()} alle ${slot.startTime.formatHHmm()}"
+            }.onFailure { err ->
+                _statusBanner.value = err.localizedMessage ?: "Impossibile pianificare la sessione di recupero"
+            }
+        }
+    }
+
+    fun openAttendanceSheet() {
+        _showAttendanceSheet.value = true
+    }
+
+    fun closeAttendanceSheet() {
+        _showAttendanceSheet.value = false
+    }
+
+    fun addAttendanceRecord(record: AttendanceRecord) {
+        if (studyToolsStore != null) {
+            studyToolsStore.addAttendanceRecord(currentUserId, record)
+        } else {
+            fallbackAttendanceRecords.value = listOf(record) + fallbackAttendanceRecords.value
+        }
+        _statusBanner.value = "${record.type.labelItalian} registrata (${AppDate.parseIso(record.dateIso)?.formatItalianShort() ?: record.dateIso})"
+    }
+
+    fun toggleAttendanceJustified(recordId: String) {
+        if (studyToolsStore != null) {
+            studyToolsStore.toggleAttendanceJustified(currentUserId, recordId)
+        } else {
+            fallbackAttendanceRecords.value = fallbackAttendanceRecords.value.map { r ->
+                if (r.id == recordId) r.copy(justified = !r.justified) else r
+            }
+        }
+    }
+
+    fun deleteAttendanceRecord(recordId: String) {
+        if (studyToolsStore != null) {
+            studyToolsStore.deleteAttendanceRecord(currentUserId, recordId)
+        } else {
+            fallbackAttendanceRecords.value = fallbackAttendanceRecords.value.filterNot { it.id == recordId }
+        }
+        _statusBanner.value = "Voce presenza eliminata"
+    }
+
+    fun setAnnualSchoolHours(hours: Int) {
+        val clean = hours.coerceIn(500, 1400)
+        if (studyToolsStore != null) {
+            studyToolsStore.setAnnualSchoolHours(currentUserId, clean)
+        } else {
+            fallbackAnnualSchoolHours.value = clean
+        }
+        _statusBanner.value = "Monte ore annuale aggiornato a $clean ore"
+    }
+
+    fun openRegisterPhotoImportSheet() {
+        _showRegisterPhotoImportSheet.value = true
+        if (isOnlineProvider()) {
+            onPrewarmAi()
+        }
+    }
+
+    fun closeRegisterPhotoImportSheet() {
+        _showRegisterPhotoImportSheet.value = false
+    }
+
+    fun saveBlackboardCapture(
+        material: SubjectMaterialItem,
+        analysis: BlackboardAnalysisResult?
+    ) {
+        addSubjectMaterial(material)
+        if (analysis != null && (analysis.summaryPoints.isNotEmpty() || analysis.flashcards.isNotEmpty())) {
+            val note = StudyNoteItem(
+                id = "bbnote_${UUID.randomUUID().toString().take(8)}",
+                subject = material.subject,
+                title = analysis.title,
+                rawContent = analysis.summaryPoints.joinToString("\n• ", prefix = "• "),
+                summaryPoints = analysis.summaryPoints,
+                flashcards = analysis.flashcards,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+            saveStudyNote(note)
+            _statusBanner.value = "Lavagna salvata in ${material.subject} (+${analysis.flashcards.size} flashcard AI)!"
+        } else {
+            _statusBanner.value = "Foto lavagna archiviata nella cartella ${material.subject}"
+        }
+    }
+
+    fun importRegisterPhotoDocument(
+        grades: List<ExtractedGradeItem>,
+        attendance: List<ExtractedAttendanceItem>,
+        events: List<ParsedEventDraft>
+    ) {
+        if (grades.isEmpty() && attendance.isEmpty() && events.isEmpty()) return
+        viewModelScope.launch {
+            _isSaving.value = true
+            val knownSubjects = scheduleState.value.knownSubjects(
+                (eventsState.value as? UiState.Success)?.data ?: emptyList()
+            )
+            var savedGrades = 0
+            grades.forEach { item ->
+                val canonicalSub = ProfessionalToolsEngine.matchCanonicalSubject(item.subject, knownSubjects)
+                val res = repository.addEvent(
+                    userId = currentUserId,
+                    title = item.title.ifBlank { "Verifica di $canonicalSub" },
+                    category = EventCategory.EXAM,
+                    startDate = item.date.toIsoString(),
+                    endDate = item.date.toIsoString(),
+                    allDay = true,
+                    startTime = null,
+                    endTime = null,
+                    notes = item.notes.takeIf { it.isNotBlank() },
+                    customAlerts = "NONE",
+                    subject = canonicalSub,
+                    grade = item.grade.coerceIn(1.0, 10.0)
+                )
+                if (res.isSuccess) savedGrades++
+            }
+
+            if (attendance.isNotEmpty()) {
+                val mappedAtt = attendance.map { item ->
+                    AttendanceRecord(
+                        id = item.id,
+                        type = item.type,
+                        dateIso = item.date.toIsoString(),
+                        minutesMissed = item.minutesMissed,
+                        justified = item.justified,
+                        note = item.note,
+                        subject = item.subject
+                    )
+                }
+                if (studyToolsStore != null) {
+                    studyToolsStore.addAttendanceRecordsBatch(currentUserId, mappedAtt)
+                } else {
+                    fallbackAttendanceRecords.value = (mappedAtt + fallbackAttendanceRecords.value)
+                        .distinctBy { it.id }
+                }
+            }
+
+            var savedEvents = 0
+            if (events.isNotEmpty()) {
+                val res = repository.addEventsBatch(currentUserId, events)
+                if (res.isSuccess) savedEvents = events.size
+            }
+
+            _isSaving.value = false
+            _showRegisterPhotoImportSheet.value = false
+
+            val summaryParts = buildList {
+                if (savedGrades > 0) add("$savedGrades ${if (savedGrades == 1) "voto" else "voti"}")
+                if (attendance.isNotEmpty()) add("${attendance.size} ${if (attendance.size == 1) "assenza/ritardo" else "assenze/ritardi"}")
+                if (savedEvents > 0) add("$savedEvents ${if (savedEvents == 1) "impegno" else "impegni"}")
+            }
+            _statusBanner.value = if (summaryParts.isNotEmpty()) {
+                "Inserimento AI completato: ${summaryParts.joinToString(", ")}!"
+            } else {
+                "Nessun elemento importato."
+            }
+            if (savedGrades > 0 && attendance.isEmpty() && savedEvents == 0) {
+                _calendarViewMode.value = CalendarViewMode.GRADES
+            }
+        }
+    }
+
+    fun scheduleTermRecoveryPlan(plan: TermRecoveryPlan) {
+        val priorityItems = plan.items.take(3)
+        if (priorityItems.isEmpty()) return
+        val workingEvents = ((eventsState.value as? UiState.Success)?.data ?: emptyList()).toMutableList()
+        val sched = scheduleState.value
+        val todayNow = _currentToday.value
+        val drafts = mutableListOf<ParsedEventDraft>()
+
+        priorityItems.forEachIndexed { idx, item ->
+            val slot = ProfessionalToolsEngine.findLightestRecoverySlot(
+                today = todayNow.plusDays(idx % 2),
+                events = workingEvents,
+                schedule = sched,
+                durationMinutes = 45
+            )
+            if (slot != null) {
+                val targetLabel = CalendarEvent.formatItalianGrade(item.targetGrade)
+                val draft = ParsedEventDraft(
+                    title = "Recupero ${item.subject} (Media ${String.format(java.util.Locale.ITALIAN, "%.2f", item.currentAverage)})",
+                    category = EventCategory.HOMEWORK,
+                    startDate = slot.date,
+                    endDate = slot.date,
+                    allDay = false,
+                    startTime = slot.startTime,
+                    endTime = slot.endTime,
+                    notes = "Piano fine quadrimestre (${plan.termEndDate.formatItalianShort()}): punta al $targetLabel (${item.recommendedWeeklyHours}h/sett).",
+                    subject = item.subject,
+                    checklist = ChecklistItem.encodeList(
+                        listOf(
+                            ChecklistItem("termrec_1_$idx", "Rivedi appunti ed errori chiave", false),
+                            ChecklistItem("termrec_2_$idx", "Ripeti concetti per arrivare a $targetLabel", false)
+                        )
+                    )
+                )
+                drafts.add(draft)
+                workingEvents.add(
+                    CalendarEvent(
+                        id = "tmp_rec_$idx",
+                        title = draft.title,
+                        category = EventCategory.HOMEWORK.name,
+                        startDate = slot.date.toIsoString(),
+                        endDate = slot.date.toIsoString(),
+                        allDay = false,
+                        startTime = slot.startTime.formatHHmm(),
+                        endTime = slot.endTime.formatHHmm()
+                    )
+                )
+            }
+        }
+
+        if (drafts.isEmpty()) {
+            _statusBanner.value = "Nessuno slot pomeridiano libero nei prossimi giorni per il piano di recupero."
+            return
+        }
+
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = repository.addEventsBatch(currentUserId, drafts)
+            _isSaving.value = false
+            res.onSuccess {
+                val firstDate = drafts.first().startDate
+                _selectedDate.value = firstDate
+                _visibleMonth.value = firstDate.year to firstDate.month
+                _statusBanner.value = "Piano recupero quadrimestre fissato: ${drafts.size} sessioni nei pomeriggi più liberi!"
+            }.onFailure { err ->
+                _statusBanner.value = err.localizedMessage ?: "Errore pianificazione recupero"
+            }
+        }
+    }
+
+    fun setClassQuietModeEnabled(enabled: Boolean) {
+        if (uiPreferences != null) {
+            uiPreferences.setClassQuietModeEnabled(enabled)
+        } else {
+            fallbackClassQuietMode.value = enabled
+        }
+        _statusBanner.value = if (enabled) {
+            "Modalità Classe attiva: notifiche silenziose durante le ore di lezione"
+        } else {
+            "Modalità Classe disattivata"
+        }
+    }
+
+    fun importSharedTimetable(lessons: List<SchoolLesson>) {
+        if (lessons.isEmpty()) return
+        saveWeeklyLessons(lessons, syncSchoolHoursFromLessons = false)
+        _showClassmateShareSheet.value = false
+    }
+
+    fun importSharedEvents(drafts: List<ParsedEventDraft>) {
+        if (drafts.isEmpty()) return
+        _showClassmateShareSheet.value = false
+        importEventsBatch(drafts)
+    }
+
+    fun importSharedStudyNote(pkg: SharePackage.StudyNote) {
+        val note = StudyNoteItem(
+            id = "qrnote_${UUID.randomUUID().toString().take(8)}",
+            subject = pkg.subject,
+            title = pkg.title,
+            rawContent = pkg.rawContent,
+            summaryPoints = pkg.summaryPoints,
+            flashcards = pkg.flashcards,
+            updatedAtMillis = System.currentTimeMillis()
+        )
+        saveStudyNote(note)
+        _showClassmateShareSheet.value = false
+        _statusBanner.value = "Appunto e ${pkg.flashcards.size} flashcard importati in ${pkg.subject}!"
+    }
+
+    fun setLiveNowBarEnabled(enabled: Boolean) {
+        if (uiPreferences != null) {
+            uiPreferences.setLiveNowBarEnabled(enabled)
+        } else {
+            fallbackLiveNowBarEnabled.value = enabled
+        }
+        syncExternalLiveNow()
+        _statusBanner.value = if (enabled) {
+            "Notifiche Live (Samsung Now Bar) attivate"
+        } else {
+            "Notifiche Live (Samsung Now Bar) disattivate"
+        }
+    }
+
+    fun setAutoLiveLessonsEnabled(enabled: Boolean) {
+        if (uiPreferences != null) {
+            uiPreferences.setAutoLiveLessons(enabled)
+        } else {
+            fallbackAutoLiveLessons.value = enabled
+        }
+        syncExternalLiveNow()
+        _statusBanner.value = if (enabled) {
+            "Lezioni e impegni in corso automatici su Now Bar"
+        } else {
+            "Now Bar automatica disattivata (resta il fissaggio manuale e Focus)"
+        }
+    }
+
+    fun syncExternalLiveNow() {
+        val currentEvents = (eventsState.value as? UiState.Success)?.data ?: return
+        val sched = scheduleState.value
+        viewModelScope.launch(Dispatchers.IO) {
+            onSyncExternalLive(currentEvents, sched)
+        }
+    }
+
+    fun showStatusMessage(message: String) {
+        _statusBanner.value = message
+    }
+
     fun saveWeeklyLessons(
         lessons: List<SchoolLesson>,
         syncSchoolHoursFromLessons: Boolean = false
@@ -1756,6 +2475,19 @@ class CalendarViewModel(
         }
     }
 
+    fun setAmoledBlackEnabled(enabled: Boolean) {
+        if (uiPreferences != null) {
+            uiPreferences.setAmoledBlackEnabled(enabled)
+        } else {
+            fallbackAppearance.value = fallbackAppearance.value.copy(amoledBlackEnabled = enabled)
+        }
+        _statusBanner.value = if (enabled) {
+            "Nero puro Super AMOLED attivo"
+        } else {
+            "Sfondo Aurora classico ripristinato"
+        }
+    }
+
     fun resetColors() {
         if (uiPreferences != null) {
             uiPreferences.resetColors()
@@ -1774,7 +2506,8 @@ class CalendarViewModel(
                 calendarDensity = CalendarDensity.STANDARD,
                 showMonthEventTitles = true,
                 startWeekOnSunday = false,
-                defaultViewMode = CalendarViewMode.MONTH
+                defaultViewMode = CalendarViewMode.MONTH,
+                amoledBlackEnabled = false
             )
         }
         _statusBanner.value = "Opzioni di personalizzazione ripristinate"

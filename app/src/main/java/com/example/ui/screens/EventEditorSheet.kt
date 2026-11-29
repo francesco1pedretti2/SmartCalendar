@@ -17,6 +17,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -52,7 +54,9 @@ import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -87,6 +91,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.AttachmentStorage
 import com.example.data.DeviceCalendarExporter
+import com.example.domain.ProfessionalToolsEngine
 import com.example.domain.RecurrenceType
 import com.example.domain.SmartEventParser
 import com.example.model.AppDate
@@ -107,6 +112,8 @@ import com.example.ui.components.glassSwitchColors
 import com.example.ui.components.liquidGlassSurface
 import com.example.ui.components.liquidJelly
 import com.example.ui.components.luminousColor
+import com.example.ui.components.transparentGlassFilterChipBorder
+import com.example.ui.components.transparentGlassFilterChipColors
 import com.example.ui.theme.GlassError
 import com.example.ui.theme.GlassWhite
 import com.example.ui.theme.LocalAppAppearance
@@ -129,13 +136,14 @@ private fun defaultAlertRulesFor(
     allDay: Boolean
 ): List<EventAlertRule> = schedule.effectiveAlertRulesFor(category, allDay)
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EventEditorSheet(
     initialDate: AppDate,
     editingEvent: CalendarEvent?,
     schedule: SchoolScheduleSettings,
     knownSubjects: List<String> = emptyList(),
+    existingEvents: List<CalendarEvent> = emptyList(),
     onDismiss: () -> Unit,
     onOpenNotificationSettings: () -> Unit = {},
     onSave: (
@@ -772,6 +780,140 @@ fun EventEditorSheet(
                                     ).show()
                                 },
                                 onClear = { endTime = null }
+                            )
+                        }
+                    }
+                }
+
+                val effectiveAllDayForConflict = allDay || category == EventCategory.BIRTHDAY
+                val timeConflicts = remember(
+                    startDate,
+                    startTime,
+                    endTime,
+                    effectiveAllDayForConflict,
+                    editingEvent?.id,
+                    existingEvents,
+                    schedule
+                ) {
+                    if (effectiveAllDayForConflict) {
+                        emptyList()
+                    } else {
+                        ProfessionalToolsEngine.findTimeConflicts(
+                            date = startDate,
+                            startTime = startTime,
+                            endTime = endTime,
+                            excludeEventId = editingEvent?.id,
+                            events = existingEvents,
+                            schedule = schedule
+                        )
+                    }
+                }
+                val freeSlotSuggestions = remember(
+                    timeConflicts,
+                    startDate,
+                    startTime,
+                    endTime,
+                    existingEvents,
+                    schedule,
+                    editingEvent?.id
+                ) {
+                    if (timeConflicts.isEmpty()) {
+                        emptyList()
+                    } else {
+                        val dur = endTime?.let { AppTime.durationMinutes(startTime, it) }?.coerceIn(30, 120) ?: 60
+                        ProfessionalToolsEngine.suggestFreeSlots(
+                            date = startDate,
+                            durationMinutes = dur,
+                            events = existingEvents,
+                            schedule = schedule,
+                            excludeEventId = editingEvent?.id,
+                            maxSuggestions = 4
+                        )
+                    }
+                }
+                val weeklyLoadWarning = remember(startDate, existingEvents) {
+                    ProfessionalToolsEngine.analyzeWeeklyOverload(startDate, existingEvents)
+                }
+
+                if (timeConflicts.isNotEmpty() || weeklyLoadWarning != null) {
+                    val alertTint = if (timeConflicts.isNotEmpty()) GlassError else appearance.secondaryAccent
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .liquidGlassSurface(
+                                shape = RoundedCornerShape(18.dp),
+                                cornerRadius = 18.dp,
+                                tintColor = alertTint,
+                                baseAlpha = 0.12f,
+                                borderWidth = 1.0.dp
+                            )
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("editor_conflict_warning_card"),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = "Avviso orario e carico",
+                                tint = alertTint,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (timeConflicts.isNotEmpty()) {
+                                    "Conflitto orario rilevato (${timeConflicts.size})"
+                                } else {
+                                    "Carico settimanale elevato"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                color = alertTint,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        timeConflicts.take(3).forEach { conflict ->
+                            Text(
+                                text = "• ${conflict.title} (${conflict.startTime.formatHHmm()}–${conflict.endTime.formatHHmm()})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        if (freeSlotSuggestions.isNotEmpty()) {
+                            Text(
+                                text = "Sposta in uno slot libero:",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                freeSlotSuggestions.forEach { slot ->
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = {
+                                            startTime = slot.startTime
+                                            endTime = slot.endTime
+                                        },
+                                        label = { Text(slot.label) },
+                                        colors = transparentGlassFilterChipColors(appearance.tertiaryAccent),
+                                        border = transparentGlassFilterChipBorder(false, appearance.tertiaryAccent),
+                                        modifier = Modifier.liquidJelly(reduceMotion = reduceMotion, squishAmount = 0.06f)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (weeklyLoadWarning != null) {
+                            Text(
+                                text = weeklyLoadWarning.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
                             )
                         }
                     }

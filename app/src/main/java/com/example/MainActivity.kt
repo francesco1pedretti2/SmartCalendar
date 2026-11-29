@@ -9,7 +9,6 @@ import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
 import android.view.Display
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -26,6 +25,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -35,10 +36,13 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -50,21 +54,28 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.ai.AiEventParser
 import com.example.ai.configureAppCheck
+import com.example.data.AppLockManager
+import com.example.data.AppLockMode
 import com.example.data.CalendarRepository
+import com.example.data.StudyToolsStore
 import com.example.data.UiPreferences
 import com.example.data.local.LocalCalendarDatabase
 import com.example.data.local.LocalCalendarRepository
+import com.example.notifications.FocusTimerController
+import com.example.notifications.LiveNowBarManager
 import com.example.notifications.NotificationHelper
 import com.example.notifications.SchoolReminderScheduler
 import com.example.ui.CalendarViewModel
 import com.example.ui.components.LiquidAuroraContainer
 import com.example.ui.components.rememberPowerMotionStatusState
+import com.example.ui.screens.AppLockOverlay
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.onGoogleSignInClicked
 import com.example.ui.screens.performSignOut
 import com.example.ui.theme.ScuolaGlassTheme
+import com.example.widget.ExamCountdownWidgetProvider
 import com.example.widget.SmartCalendarWidgetProvider
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -79,13 +90,14 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private var openCheckInFromIntent by mutableStateOf(false)
     private var targetDateFromIntent by mutableStateOf<String?>(null)
     private var openEditorFromWidgetIntent by mutableStateOf(false)
     private var openUpcomingFromWidgetIntent by mutableStateOf(false)
     private var widgetSelectDateFromIntent by mutableStateOf<String?>(null)
+    private var shortcutActionFromIntent by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -97,6 +109,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             val appContext = applicationContext
             val uiPreferences = remember(appContext) { UiPreferences(appContext) }
+            val appLockManager = remember(appContext) { AppLockManager(appContext) }
+            val lockMode by appLockManager.lockModeFlow.collectAsStateWithLifecycle()
+            val biometricEnabled by appLockManager.biometricEnabledFlow.collectAsStateWithLifecycle()
+            val hasPin by appLockManager.hasPinFlow.collectAsStateWithLifecycle()
+            var isAppUnlocked by rememberSaveable {
+                mutableStateOf(appLockManager.lockModeFlow.value != AppLockMode.FULL_APP)
+            }
             val appearance by uiPreferences.appearanceFlow.collectAsStateWithLifecycle()
             var hasInitializedThemeWidgetSync by remember { mutableStateOf(false) }
 
@@ -107,7 +126,8 @@ class MainActivity : ComponentActivity() {
                 appearance.examColorHex,
                 appearance.homeworkColorHex,
                 appearance.birthdayColorHex,
-                appearance.generalColorHex
+                appearance.generalColorHex,
+                appearance.amoledBlackEnabled
             ) {
                 if (!hasInitializedThemeWidgetSync) {
                     hasInitializedThemeWidgetSync = true
@@ -115,25 +135,46 @@ class MainActivity : ComponentActivity() {
                 }
                 withContext(Dispatchers.IO) {
                     SmartCalendarWidgetProvider.requestUpdate(appContext)
+                    ExamCountdownWidgetProvider.requestUpdate(appContext)
                 }
             }
 
             ScuolaGlassTheme(appearance = appearance) {
-                AppNavigation(
-                    uiPreferences = uiPreferences,
-                    openCheckInSignal = openCheckInFromIntent,
-                    targetDateSignal = targetDateFromIntent,
-                    openEditorFromWidgetSignal = openEditorFromWidgetIntent,
-                    openUpcomingFromWidgetSignal = openUpcomingFromWidgetIntent,
-                    widgetSelectDateSignal = widgetSelectDateFromIntent,
-                    onConsumeIntentSignal = {
-                        openCheckInFromIntent = false
-                        targetDateFromIntent = null
-                        openEditorFromWidgetIntent = false
-                        openUpcomingFromWidgetIntent = false
-                        widgetSelectDateFromIntent = null
+                val requiresFullUnlock = lockMode == AppLockMode.FULL_APP &&
+                    !isAppUnlocked &&
+                    (hasPin || (biometricEnabled && AppLockManager.canUseBiometricOrDeviceCredential(appContext)))
+
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AppNavigation(
+                        uiPreferences = uiPreferences,
+                        appLockManager = appLockManager,
+                        openCheckInSignal = openCheckInFromIntent,
+                        targetDateSignal = targetDateFromIntent,
+                        openEditorFromWidgetSignal = openEditorFromWidgetIntent,
+                        openUpcomingFromWidgetSignal = openUpcomingFromWidgetIntent,
+                        widgetSelectDateSignal = widgetSelectDateFromIntent,
+                        shortcutActionSignal = shortcutActionFromIntent,
+                        onConsumeIntentSignal = {
+                            openCheckInFromIntent = false
+                            targetDateFromIntent = null
+                            openEditorFromWidgetIntent = false
+                            openUpcomingFromWidgetIntent = false
+                            widgetSelectDateFromIntent = null
+                            shortcutActionFromIntent = null
+                        }
+                    )
+
+                    if (requiresFullUnlock) {
+                        AppLockOverlay(
+                            title = "SmartCalendar protetto",
+                            subtitle = "Verifica con impronta digitale o PIN per aprire il calendario",
+                            appLockManager = appLockManager,
+                            biometricEnabled = biometricEnabled,
+                            hasPin = hasPin,
+                            onUnlocked = { isAppUnlocked = true }
+                        )
                     }
-                )
+                }
             }
         }
     }
@@ -173,6 +214,10 @@ class MainActivity : ComponentActivity() {
 
     private fun handleLaunchIntent(intent: Intent?) {
         if (intent == null) return
+        val tappedNotifId = intent.getIntExtra(NotificationHelper.EXTRA_NOTIFICATION_ID, -1)
+        if (tappedNotifId >= 0) {
+            SchoolReminderScheduler(applicationContext).removeActiveNotification(tappedNotifId)
+        }
         if (intent.getBooleanExtra(NotificationHelper.EXTRA_OPEN_CHECKIN, false)) {
             openCheckInFromIntent = true
             targetDateFromIntent = intent.getStringExtra(NotificationHelper.EXTRA_TARGET_DATE)
@@ -184,6 +229,10 @@ class MainActivity : ComponentActivity() {
             openEditorFromWidgetIntent = widgetEditor
             openUpcomingFromWidgetIntent = widgetUpcoming
             widgetSelectDateFromIntent = widgetDate
+        }
+        val act = intent.action
+        if (act != null && act.startsWith("com.example.action.SHORTCUT_")) {
+            shortcutActionFromIntent = act
         }
     }
 }
@@ -199,11 +248,13 @@ internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 @Composable
 fun AppNavigation(
     uiPreferences: UiPreferences,
+    appLockManager: AppLockManager,
     openCheckInSignal: Boolean,
     targetDateSignal: String?,
     openEditorFromWidgetSignal: Boolean = false,
     openUpcomingFromWidgetSignal: Boolean = false,
     widgetSelectDateSignal: String? = null,
+    shortcutActionSignal: String? = null,
     onConsumeIntentSignal: () -> Unit,
     auth: FirebaseAuth = Firebase.auth
 ) {
@@ -236,11 +287,13 @@ fun AppNavigation(
                 userEmail = user.email,
                 isGuestMode = false,
                 uiPreferences = uiPreferences,
+                appLockManager = appLockManager,
                 openCheckInSignal = openCheckInSignal,
                 targetDateSignal = targetDateSignal,
                 openEditorFromWidgetSignal = openEditorFromWidgetSignal,
                 openUpcomingFromWidgetSignal = openUpcomingFromWidgetSignal,
                 widgetSelectDateSignal = widgetSelectDateSignal,
+                shortcutActionSignal = shortcutActionSignal,
                 onConsumeIntentSignal = onConsumeIntentSignal
             )
         }
@@ -251,11 +304,13 @@ fun AppNavigation(
                 userEmail = null,
                 isGuestMode = true,
                 uiPreferences = uiPreferences,
+                appLockManager = appLockManager,
                 openCheckInSignal = openCheckInSignal,
                 targetDateSignal = targetDateSignal,
                 openEditorFromWidgetSignal = openEditorFromWidgetSignal,
                 openUpcomingFromWidgetSignal = openUpcomingFromWidgetSignal,
                 widgetSelectDateSignal = widgetSelectDateSignal,
+                shortcutActionSignal = shortcutActionSignal,
                 onConsumeIntentSignal = onConsumeIntentSignal
             )
         }
@@ -273,11 +328,13 @@ private fun AuthenticatedCalendarApp(
     userEmail: String?,
     isGuestMode: Boolean,
     uiPreferences: UiPreferences,
+    appLockManager: AppLockManager,
     openCheckInSignal: Boolean,
     targetDateSignal: String?,
     openEditorFromWidgetSignal: Boolean,
     openUpcomingFromWidgetSignal: Boolean,
     widgetSelectDateSignal: String?,
+    shortcutActionSignal: String?,
     onConsumeIntentSignal: () -> Unit
 ) {
     val context = LocalContext.current
@@ -332,7 +389,12 @@ private fun AuthenticatedCalendarApp(
                     currentUserId = currentUserId,
                     uiPreferences = uiPreferences,
                     isOnlineProvider = { AiEventParser.isNetworkAvailable(app) },
-                    onPrewarmAi = { AiEventParser.prewarm(app) }
+                    onPrewarmAi = { AiEventParser.prewarm(app) },
+                    studyToolsStore = StudyToolsStore(app),
+                    onSyncExternalLive = { events, sched ->
+                        ExamCountdownWidgetProvider.syncSchedule(app, sched)
+                        LiveNowBarManager.syncAutoLiveIfEnabled(app, events, sched)
+                    }
                 )
             }
         }
@@ -343,7 +405,8 @@ private fun AuthenticatedCalendarApp(
         targetDateSignal,
         openEditorFromWidgetSignal,
         openUpcomingFromWidgetSignal,
-        widgetSelectDateSignal
+        widgetSelectDateSignal,
+        shortcutActionSignal
     ) {
         var handled = false
         if (openCheckInSignal) {
@@ -356,6 +419,19 @@ private fun AuthenticatedCalendarApp(
                 openUpcoming = openUpcomingFromWidgetSignal,
                 selectDateIso = widgetSelectDateSignal
             )
+            handled = true
+        }
+        if (!shortcutActionSignal.isNullOrBlank()) {
+            if (shortcutActionSignal == "com.example.action.SHORTCUT_START_FOCUS") {
+                FocusTimerController.startOrResume(context)
+            }
+            viewModel.onExternalShortcutAction(shortcutActionSignal) {
+                val evs = (viewModel.eventsState.value as? com.example.model.UiState.Success)?.data ?: emptyList()
+                val sched = viewModel.scheduleState.value
+                val pinned = LiveNowBarManager.pinCurrentOrNextToNowBar(context, evs, sched)
+                if (pinned != null) "Now Bar attiva: ${pinned.title}"
+                else "Nessuna lezione o verifica imminente da fissare."
+            }
             handled = true
         }
         if (handled) {
@@ -371,10 +447,17 @@ private fun AuthenticatedCalendarApp(
         derivedStateOf { reduceAnimationsSetting || powerStatusState.value.isAutoReduced }
     }
 
+    val lockMode by appLockManager.lockModeFlow.collectAsStateWithLifecycle()
+    val biometricEnabled by appLockManager.biometricEnabledFlow.collectAsStateWithLifecycle()
+    val hasPin by appLockManager.hasPinFlow.collectAsStateWithLifecycle()
+    var isSensitiveUnlocked by rememberSaveable { mutableStateOf(false) }
+    var pendingSensitiveAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                FocusTimerController.refreshLiveNotificationIfActive(context)
                 if (viewModel.refreshTodayIfNeeded()) {
                     scope.launch(Dispatchers.IO) {
                         SmartCalendarWidgetProvider.requestUpdate(context)
@@ -444,6 +527,7 @@ private fun AuthenticatedCalendarApp(
                     isGuestMode = isGuestMode,
                     hasNotificationPermission = hasNotificationPermission,
                     powerStatus = powerStatusState.value,
+                    appLockManager = appLockManager,
                     onRequestNotificationPermission = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -484,9 +568,38 @@ private fun AuthenticatedCalendarApp(
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
+                    },
+                    appLockMode = lockMode,
+                    isSensitiveUnlocked = isSensitiveUnlocked,
+                    onRequireSensitiveUnlock = { action ->
+                        val canUnlockWithAnyMethod =
+                            hasPin || (biometricEnabled && AppLockManager.canUseBiometricOrDeviceCredential(context))
+                        if (!canUnlockWithAnyMethod) {
+                            isSensitiveUnlocked = true
+                            action()
+                        } else {
+                            pendingSensitiveAction = action
+                        }
                     }
                 )
             }
+        }
+
+        if (pendingSensitiveAction != null) {
+            AppLockOverlay(
+                title = "Area protetta",
+                subtitle = "Sblocca Voti, Cartelle e Appunti con impronta o PIN",
+                appLockManager = appLockManager,
+                biometricEnabled = biometricEnabled,
+                hasPin = hasPin,
+                onUnlocked = {
+                    isSensitiveUnlocked = true
+                    val act = pendingSensitiveAction
+                    pendingSensitiveAction = null
+                    act?.invoke()
+                },
+                onCancel = { pendingSensitiveAction = null }
+            )
         }
     }
 }

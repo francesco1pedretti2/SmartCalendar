@@ -233,8 +233,10 @@ class SmartCalendarWidgetProvider : AppWidgetProvider() {
             val manager = AppWidgetManager.getInstance(context) ?: return
             val component = ComponentName(context, SmartCalendarWidgetProvider::class.java)
             val ids = manager.getAppWidgetIds(component)
-            if (ids.isEmpty()) return
-            ids.forEach { id -> updateAppWidget(context, manager, id) }
+            if (ids.isNotEmpty()) {
+                ids.forEach { id -> updateAppWidget(context, manager, id) }
+            }
+            ExamCountdownWidgetProvider.requestUpdate(context)
         }
 
         internal suspend fun markEventCompletedFromWidget(context: Context, eventId: String) {
@@ -243,7 +245,8 @@ class SmartCalendarWidgetProvider : AppWidgetProvider() {
             syncFromEvents(context, updatedCache)
 
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val isGuest = prefs.getBoolean(KEY_IS_GUEST_MODE, false)
+            val uiPrefs = context.getSharedPreferences("smartcalendar_ui_prefs", Context.MODE_PRIVATE)
+            val isGuest = prefs.getBoolean(KEY_IS_GUEST_MODE, false) || uiPrefs.getBoolean("guest_mode", false)
             val cachedUserId = prefs.getString(KEY_ACTIVE_USER_ID, null)
 
             runCatching {
@@ -265,11 +268,12 @@ class SmartCalendarWidgetProvider : AppWidgetProvider() {
                     val dbId = context.getString(R.string.firestore_database_id)
                     val repo = CalendarRepository(FirebaseFirestore.getInstance(dbId))
                     repo.toggleEventCompleted(uid, eventId, true)
+                    SchoolReminderScheduler(context.applicationContext).cancelAlarmsForEvent(eventId)
                 }
             }
         }
 
-        private fun loadRawCachedEvents(context: Context): List<CalendarEvent> {
+        internal fun loadRawCachedEvents(context: Context): List<CalendarEvent> {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val rawEventsJson = prefs.getString(KEY_RAW_EVENTS_JSON, null) ?: return emptyList()
             return try {
@@ -487,7 +491,7 @@ class SmartCalendarWidgetProvider : AppWidgetProvider() {
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
 
-        private fun createLiquidGlassBackgroundBitmap(colors: WidgetThemeColors): Bitmap {
+        internal fun createLiquidGlassBackgroundBitmap(colors: WidgetThemeColors): Bitmap {
             val w = 360
             val h = 240
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

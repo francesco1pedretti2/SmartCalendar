@@ -72,6 +72,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Cake
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -81,14 +82,19 @@ import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.EventAvailable
+import androidx.compose.material.icons.rounded.EventBusy
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Grade
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QueryStats
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.School
@@ -97,8 +103,10 @@ import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material.icons.rounded.ViewDay
 import androidx.compose.material3.Badge
@@ -107,6 +115,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -148,7 +157,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.AppLockMode
+import com.example.data.StudyToolsStore
 import com.example.domain.ParsedEventDraft
+import com.example.domain.ProfessionalToolsEngine
 import com.example.domain.SmartEventParser
 import com.example.model.AppDate
 import com.example.model.AppTime
@@ -156,6 +168,7 @@ import com.example.model.CalendarEvent
 import com.example.model.EventCategory
 import com.example.model.SchoolScheduleSettings
 import com.example.model.UiState
+import com.example.notifications.LiveNowBarManager
 import com.example.ui.AiCheckState
 import com.example.ui.CalendarViewMode
 import com.example.ui.CalendarViewModel
@@ -192,7 +205,10 @@ import kotlin.math.abs
 fun CalendarScreen(
     viewModel: CalendarViewModel,
     hasNotificationPermission: Boolean,
-    onRequestNotificationPermission: () -> Unit
+    onRequestNotificationPermission: () -> Unit,
+    appLockMode: AppLockMode = AppLockMode.OFF,
+    isSensitiveUnlocked: Boolean = true,
+    onRequireSensitiveUnlock: (() -> Unit) -> Unit = { it() }
 ) {
     val eventsState by viewModel.eventsState.collectAsStateWithLifecycle()
     val schedule by viewModel.scheduleState.collectAsStateWithLifecycle()
@@ -204,10 +220,34 @@ fun CalendarScreen(
     val showDiaryScanner by viewModel.showDiaryScanner.collectAsStateWithLifecycle()
     val showTimetableSheet by viewModel.showTimetableSheet.collectAsStateWithLifecycle()
     val studyReviewPrefill by viewModel.studyReviewPrefill.collectAsStateWithLifecycle()
+    val focusSessions by viewModel.focusSessionsState.collectAsStateWithLifecycle()
+    val studyNotes by viewModel.studyNotesState.collectAsStateWithLifecycle()
+    val subjectMaterials by viewModel.subjectMaterialsState.collectAsStateWithLifecycle()
+    val focusTimerPrefill by viewModel.focusTimerPrefill.collectAsStateWithLifecycle()
+    val showStudyPlannerSheet by viewModel.showStudyPlannerSheet.collectAsStateWithLifecycle()
+    val studyPlannerPrefillEvent by viewModel.studyPlannerPrefillEvent.collectAsStateWithLifecycle()
+    val showQuickNotesSheet by viewModel.showQuickNotesSheet.collectAsStateWithLifecycle()
+    val showPdfExportSheet by viewModel.showPdfExportSheet.collectAsStateWithLifecycle()
+    val showSubjectArchiveSheet by viewModel.showSubjectArchiveSheet.collectAsStateWithLifecycle()
+    val showClassmateShareSheet by viewModel.showClassmateShareSheet.collectAsStateWithLifecycle()
+    val oralSimulatorPrefill by viewModel.oralSimulatorPrefill.collectAsStateWithLifecycle()
+    val showBellSprintSheet by viewModel.showBellSprintSheet.collectAsStateWithLifecycle()
+    val showAttendanceSheet by viewModel.showAttendanceSheet.collectAsStateWithLifecycle()
+    val showRegisterPhotoImportSheet by viewModel.showRegisterPhotoImportSheet.collectAsStateWithLifecycle()
+    val attendanceRecords by viewModel.attendanceRecordsState.collectAsStateWithLifecycle()
+    val annualSchoolHours by viewModel.annualSchoolHoursState.collectAsStateWithLifecycle()
     val importExportTab by viewModel.importExportTab.collectAsStateWithLifecycle()
     val exportPreselectedIds by viewModel.exportPreselectedIds.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val openEditorFromWidget by viewModel.openEditorFromWidgetSignal.collectAsStateWithLifecycle()
+
+    val guardSensitive: (() -> Unit) -> Unit = { action ->
+        if (appLockMode == AppLockMode.SENSITIVE_ONLY && !isSensitiveUnlocked) {
+            onRequireSensitiveUnlock(action)
+        } else {
+            action()
+        }
+    }
 
     val context = LocalContext.current
     var editorTargetEvent by remember { mutableStateOf<CalendarEvent?>(null) }
@@ -295,6 +335,13 @@ fun CalendarScreen(
         viewModel.setCalendarViewMode(CalendarViewMode.MONTH)
     }
 
+    val dueFlashcardsCount = remember(studyNotes, today) {
+        ProfessionalToolsEngine.dueFlashcards(studyNotes, today).size
+    }
+    val attendanceSummary = remember(attendanceRecords, annualSchoolHours) {
+        StudyToolsStore.computeAttendanceSummary(attendanceRecords, annualSchoolHours)
+    }
+
     val screenReduceMotion = LocalLiquidGlassState.current.reduceMotion
     val hasActiveOverlay = drawerState.isOpen ||
         showManualEditor ||
@@ -302,6 +349,16 @@ fun CalendarScreen(
         showDiaryScanner ||
         showTimetableSheet ||
         studyReviewPrefill != null ||
+        focusTimerPrefill != null ||
+        showStudyPlannerSheet ||
+        showQuickNotesSheet ||
+        showPdfExportSheet ||
+        showSubjectArchiveSheet ||
+        showClassmateShareSheet ||
+        oralSimulatorPrefill != null ||
+        showBellSprintSheet ||
+        showAttendanceSheet ||
+        showRegisterPhotoImportSheet ||
         importExportTab != null
 
     ModalNavigationDrawer(
@@ -316,9 +373,16 @@ fun CalendarScreen(
             SmartCalendarDrawerSheet(
                 viewMode = viewMode,
                 upcomingCount = upcomingEvents.size,
+                dueFlashcardsCount = dueFlashcardsCount,
+                attendancePendingCount = attendanceSummary.pendingJustificationsCount,
+                attendanceCritical = attendanceSummary.isCritical || attendanceSummary.isWarning,
                 onSelectViewMode = { mode ->
-                    viewModel.setCalendarViewMode(mode)
                     scope.launch { drawerState.close() }
+                    if (mode == CalendarViewMode.GRADES) {
+                        guardSensitive { viewModel.setCalendarViewMode(mode) }
+                    } else {
+                        viewModel.setCalendarViewMode(mode)
+                    }
                 },
                 onOpenTimetable = {
                     scope.launch { drawerState.close() }
@@ -328,13 +392,53 @@ fun CalendarScreen(
                     scope.launch { drawerState.close() }
                     viewModel.openStudyReviewSheet()
                 },
-                onOpenCheckIn = {
+                onOpenFocusTimer = {
                     scope.launch { drawerState.close() }
-                    viewModel.openCheckInSheet()
+                    viewModel.openFocusTimerSheet()
+                },
+                onOpenStudyPlanner = {
+                    scope.launch { drawerState.close() }
+                    viewModel.openStudyPlannerSheet()
+                },
+                onOpenQuickNotes = {
+                    scope.launch { drawerState.close() }
+                    guardSensitive { viewModel.openQuickNotesSheet() }
+                },
+                onOpenSubjectArchive = {
+                    scope.launch { drawerState.close() }
+                    guardSensitive { viewModel.openSubjectArchiveSheet() }
+                },
+                onOpenClassmateShare = {
+                    scope.launch { drawerState.close() }
+                    viewModel.openClassmateShareSheet()
+                },
+                onOpenOralSimulator = {
+                    scope.launch { drawerState.close() }
+                    viewModel.openOralSimulatorSheet()
+                },
+                onOpenBellSprint = {
+                    scope.launch { drawerState.close() }
+                    viewModel.openBellSprintSheet()
+                },
+                onOpenAttendance = {
+                    scope.launch { drawerState.close() }
+                    guardSensitive { viewModel.openAttendanceSheet() }
+                },
+                onOpenRegisterPhotoImport = {
+                    scope.launch { drawerState.close() }
+                    guardSensitive { viewModel.openRegisterPhotoImportSheet() }
                 },
                 onOpenDiaryScanner = {
                     scope.launch { drawerState.close() }
                     viewModel.openDiaryScanner()
+                },
+                onOpenCheckIn = {
+                    scope.launch { drawerState.close() }
+                    viewModel.openCheckInSheet()
+                },
+                onOpenPdfExport = {
+                    scope.launch { drawerState.close() }
+                    viewModel.openPdfExportSheet()
                 },
                 onOpenImportExport = {
                     scope.launch { drawerState.close() }
@@ -347,7 +451,7 @@ fun CalendarScreen(
             )
         }
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .animatedGlassBlur(
@@ -358,6 +462,9 @@ fun CalendarScreen(
                 .statusBarsPadding(),
             contentAlignment = Alignment.TopCenter
         ) {
+            val isCompactMultiWindow = maxHeight < 540.dp
+            val isNarrowMultiWindow = maxWidth < 365.dp
+
             Column(
                 modifier = Modifier
                     .widthIn(max = 680.dp)
@@ -424,6 +531,8 @@ fun CalendarScreen(
                             viewMode = viewMode,
                             isAtToday = isAtToday,
                             periodNavDirection = periodNavDirection,
+                            isCompactHeight = isCompactMultiWindow,
+                            isNarrowWidth = isNarrowMultiWindow,
                             onOpenMenu = { scope.launch { drawerState.open() } },
                             onToggleSearchStats = {
                                 viewModel.setCalendarViewMode(
@@ -575,6 +684,7 @@ fun CalendarScreen(
                                                 today = today,
                                                 selectedDate = selectedDate,
                                                 events = allEvents,
+                                                compactMultiWindow = isCompactMultiWindow,
                                                 onSelectDate = viewModel::selectDate
                                             )
                                         }
@@ -706,6 +816,22 @@ fun CalendarScreen(
                                                             prefillSubject = event.effectiveSubject()
                                                         )
                                                     },
+                                                    onOpenFocusTimer = {
+                                                        viewModel.openFocusTimerSheet(
+                                                            subject = event.effectiveSubject() ?: event.title,
+                                                            linkedEvent = event
+                                                        )
+                                                    },
+                                                    onOpenStudyPlanner = {
+                                                        viewModel.openStudyPlannerSheet(event)
+                                                    },
+                                                    onPinToNowBar = {
+                                                        val pinnedOk = LiveNowBarManager.pinEventToNowBar(context, event)
+                                                        viewModel.showStatusMessage(
+                                                            if (pinnedOk) "Fissato sulla Samsung Now Bar: ${event.title}"
+                                                            else "Impossibile fissare questo evento su Now Bar"
+                                                        )
+                                                    },
                                                     onShare = { EventShareHelper.shareEvent(context, event) },
                                                     onQuickDelete = { viewModel.deleteEvent(event.id) },
                                                     modifier = if (screenReduceMotion) Modifier else Modifier.animateItem()
@@ -798,6 +924,22 @@ fun CalendarScreen(
                                         prefillSubject = event.effectiveSubject()
                                     )
                                 },
+                                onOpenFocusTimer = { event ->
+                                    viewModel.openFocusTimerSheet(
+                                        subject = event.effectiveSubject() ?: event.title,
+                                        linkedEvent = event
+                                    )
+                                },
+                                onOpenStudyPlanner = { event ->
+                                    viewModel.openStudyPlannerSheet(event)
+                                },
+                                onPinToNowBar = { event ->
+                                    val pinnedOk = LiveNowBarManager.pinEventToNowBar(context, event)
+                                    viewModel.showStatusMessage(
+                                        if (pinnedOk) "Fissato sulla Samsung Now Bar: ${event.title}"
+                                        else "Impossibile fissare questo evento su Now Bar"
+                                    )
+                                },
                                 onShareEvent = { event -> EventShareHelper.shareEvent(context, event) },
                                 onQuickDelete = { event -> viewModel.deleteEvent(event.id) },
                                 onOpenDateInCalendar = { date ->
@@ -830,7 +972,12 @@ fun CalendarScreen(
                                     viewModel.selectDate(date)
                                     viewModel.setCalendarViewMode(CalendarViewMode.MONTH)
                                 },
-                                onOpenGrades = { viewModel.setCalendarViewMode(CalendarViewMode.GRADES) }
+                                onOpenGrades = {
+                                    guardSensitive { viewModel.setCalendarViewMode(CalendarViewMode.GRADES) }
+                                },
+                                focusSessions = focusSessions,
+                                onOpenFocusTimer = { viewModel.openFocusTimerSheet() },
+                                onApplyStressRebalance = viewModel::applyStressRebalance
                             )
                         }
 
@@ -845,7 +992,13 @@ fun CalendarScreen(
                                 onOpenEvent = { event ->
                                     editorTargetEvent = event
                                     showManualEditor = true
-                                }
+                                },
+                                onOpenPdfExport = { viewModel.openPdfExportSheet() },
+                                onScheduleRecoverySession = viewModel::scheduleRecoveryStudySession,
+                                onOpenRegisterPhotoImport = {
+                                    guardSensitive { viewModel.openRegisterPhotoImportSheet() }
+                                },
+                                onScheduleTermRecoveryPlan = viewModel::scheduleTermRecoveryPlan
                             )
                         }
                     }
@@ -856,6 +1009,7 @@ fun CalendarScreen(
                     viewModel = viewModel,
                     selectedDate = selectedDate,
                     schedule = schedule,
+                    isCompactMultiWindow = isCompactMultiWindow || isNarrowMultiWindow,
                     onOpenManualEditor = {
                         editorTargetEvent = null
                         showManualEditor = true
@@ -873,6 +1027,7 @@ fun CalendarScreen(
             editingEvent = editorTargetEvent,
             schedule = schedule,
             knownSubjects = knownSubjects,
+            existingEvents = allEvents,
             onDismiss = {
                 showManualEditor = false
                 editorTargetEvent = null
@@ -967,6 +1122,147 @@ fun CalendarScreen(
             knownSubjects = knownSubjects,
             isOnline = viewModel.isCurrentlyOnline(),
             onDismiss = viewModel::closeStudyReviewSheet
+        )
+    }
+
+    focusTimerPrefill?.let { (initialSubject, linkedEvent) ->
+        val knownSubjects = remember(schedule, allEvents) { schedule.knownSubjects(allEvents) }
+        FocusPomodoroSheet(
+            initialSubject = initialSubject,
+            linkedEvent = linkedEvent,
+            knownSubjects = knownSubjects,
+            focusSessions = focusSessions,
+            today = today,
+            onDismiss = viewModel::closeFocusTimerSheet,
+            onSessionCompleted = viewModel::recordFocusSession
+        )
+    }
+
+    if (showStudyPlannerSheet) {
+        val plannerSaving by viewModel.isSaving.collectAsStateWithLifecycle()
+        PreExamStudyPlannerSheet(
+            prefillExam = studyPlannerPrefillEvent,
+            allEvents = allEvents,
+            schedule = schedule,
+            today = today,
+            isOnline = viewModel.isCurrentlyOnline(),
+            isSaving = plannerSaving,
+            onDismiss = viewModel::closeStudyPlannerSheet,
+            onConfirmScheduleSessions = viewModel::saveStudyPlanSessions
+        )
+    }
+
+    if (showQuickNotesSheet) {
+        val knownSubjects = remember(schedule, allEvents) { schedule.knownSubjects(allEvents) }
+        QuickNotesFlashcardsSheet(
+            savedNotes = studyNotes,
+            knownSubjects = knownSubjects,
+            today = today,
+            isOnline = viewModel.isCurrentlyOnline(),
+            onDismiss = viewModel::closeQuickNotesSheet,
+            onSaveNote = viewModel::saveStudyNote,
+            onDeleteNote = viewModel::deleteStudyNote,
+            onToggleFlashcardMastered = viewModel::toggleFlashcardMastered,
+            onReviewFlashcardSm2 = viewModel::reviewFlashcardSm2,
+            onLaunchQuizForNote = { topic, subject ->
+                viewModel.closeQuickNotesSheet()
+                viewModel.openStudyReviewSheet(prefillTopic = topic, prefillSubject = subject)
+            }
+        )
+    }
+
+    if (showPdfExportSheet) {
+        PdfExportSheet(
+            events = allEvents,
+            schedule = schedule,
+            focusSessions = focusSessions,
+            today = today,
+            onDismiss = viewModel::closePdfExportSheet,
+            onFinished = { msg -> viewModel.showStatusMessage(msg) }
+        )
+    }
+
+    if (showSubjectArchiveSheet) {
+        val knownSubjects = remember(schedule, allEvents) { schedule.knownSubjects(allEvents) }
+        SubjectArchiveSheet(
+            knownSubjects = knownSubjects,
+            materials = subjectMaterials,
+            notes = studyNotes,
+            events = allEvents,
+            schedule = schedule,
+            isOnline = viewModel.isCurrentlyOnline(),
+            today = today,
+            onDismiss = viewModel::closeSubjectArchiveSheet,
+            onAddMaterial = viewModel::addSubjectMaterial,
+            onDeleteMaterial = viewModel::deleteSubjectMaterial,
+            onSaveBlackboardCapture = viewModel::saveBlackboardCapture,
+            onOpenQuickNotes = { guardSensitive { viewModel.openQuickNotesSheet() } },
+            onOpenFocusForSubject = { sub -> viewModel.openFocusTimerSheet(subject = sub) }
+        )
+    }
+
+    if (showClassmateShareSheet) {
+        ClassmateShareSheet(
+            schedule = schedule,
+            allEvents = allEvents,
+            studyNotes = studyNotes,
+            today = today,
+            onDismiss = viewModel::closeClassmateShareSheet,
+            onImportTimetable = viewModel::importSharedTimetable,
+            onImportEvents = viewModel::importSharedEvents,
+            onImportStudyNote = viewModel::importSharedStudyNote
+        )
+    }
+
+    oralSimulatorPrefill?.let { (initialTopic, initialSubject) ->
+        val knownSubjects = remember(schedule, allEvents) { schedule.knownSubjects(allEvents) }
+        OralSimulatorSheet(
+            initialTopic = initialTopic,
+            initialSubject = initialSubject,
+            knownSubjects = knownSubjects,
+            isOnline = viewModel.isCurrentlyOnline(),
+            onDismiss = viewModel::closeOralSimulatorSheet
+        )
+    }
+
+    if (showBellSprintSheet) {
+        BellSprintSheet(
+            allEvents = allEvents,
+            schedule = schedule,
+            studyNotes = studyNotes,
+            today = today,
+            isOnline = viewModel.isCurrentlyOnline(),
+            onDismiss = viewModel::closeBellSprintSheet,
+            onSprintCompleted = { sub ->
+                viewModel.showStatusMessage("Ripasso lampo 60s completato per $sub!")
+            }
+        )
+    }
+
+    if (showAttendanceSheet) {
+        AttendanceSheet(
+            records = attendanceRecords,
+            annualSchoolHours = annualSchoolHours,
+            today = today,
+            onDismiss = viewModel::closeAttendanceSheet,
+            onAddRecord = viewModel::addAttendanceRecord,
+            onToggleJustified = viewModel::toggleAttendanceJustified,
+            onDeleteRecord = viewModel::deleteAttendanceRecord,
+            onSetAnnualHours = viewModel::setAnnualSchoolHours,
+            onOpenRegisterPhotoScanner = { viewModel.openRegisterPhotoImportSheet() }
+        )
+    }
+
+    if (showRegisterPhotoImportSheet) {
+        val regSaving by viewModel.isSaving.collectAsStateWithLifecycle()
+        val knownSubjects = remember(schedule, allEvents) { schedule.knownSubjects(allEvents) }
+        RegisterPhotoImportSheet(
+            knownSubjects = knownSubjects,
+            today = today,
+            isOnline = viewModel.isCurrentlyOnline(),
+            isSaving = regSaving,
+            onDismiss = viewModel::closeRegisterPhotoImportSheet,
+            onConfirmImport = viewModel::importRegisterPhotoDocument
         )
     }
 }
@@ -1087,11 +1383,24 @@ private fun SwipeablePeriodContainer(
 private fun SmartCalendarDrawerSheet(
     viewMode: CalendarViewMode,
     upcomingCount: Int,
+    dueFlashcardsCount: Int = 0,
+    attendancePendingCount: Int = 0,
+    attendanceCritical: Boolean = false,
     onSelectViewMode: (CalendarViewMode) -> Unit,
     onOpenTimetable: () -> Unit,
     onOpenStudyReview: () -> Unit,
+    onOpenFocusTimer: () -> Unit = {},
+    onOpenStudyPlanner: () -> Unit = {},
+    onOpenQuickNotes: () -> Unit = {},
+    onOpenSubjectArchive: () -> Unit = {},
+    onOpenClassmateShare: () -> Unit = {},
+    onOpenOralSimulator: () -> Unit = {},
+    onOpenBellSprint: () -> Unit = {},
+    onOpenAttendance: () -> Unit = {},
+    onOpenRegisterPhotoImport: () -> Unit = {},
     onOpenCheckIn: () -> Unit,
     onOpenDiaryScanner: () -> Unit,
+    onOpenPdfExport: () -> Unit = {},
     onOpenImportExport: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -1303,6 +1612,42 @@ private fun SmartCalendarDrawerSheet(
             )
 
             NavigationDrawerItem(
+                label = { Text("Lettore Foto Registro AI") },
+                icon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
+                selected = false,
+                onClick = onOpenRegisterPhotoImport,
+                colors = itemColors,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .liquidJelly(reduceMotion = reduceMotion, squishAmount = 0.06f)
+                    .testTag("open_register_photo_import_button")
+            )
+
+            NavigationDrawerItem(
+                label = { Text("Assenze e Soglia 25%") },
+                icon = { Icon(Icons.Rounded.EventBusy, contentDescription = null) },
+                badge = {
+                    if (attendancePendingCount > 0 || attendanceCritical) {
+                        val badgeTint = if (attendanceCritical) GlassError else Color(0xFFFFAA00)
+                        Badge(
+                            containerColor = Color.Transparent,
+                            contentColor = badgeTint,
+                            modifier = Modifier.border(0.75.dp, badgeTint.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                        ) {
+                            Text(if (attendancePendingCount > 0) attendancePendingCount.toString() else "!")
+                        }
+                    }
+                },
+                selected = false,
+                onClick = onOpenAttendance,
+                colors = itemColors,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .liquidJelly(reduceMotion = reduceMotion, squishAmount = 0.06f)
+                    .testTag("open_attendance_button")
+            )
+
+            NavigationDrawerItem(
                 label = { Text("Orario e Zaino") },
                 icon = { Icon(Icons.Rounded.Schedule, contentDescription = null) },
                 selected = false,
@@ -1327,6 +1672,105 @@ private fun SmartCalendarDrawerSheet(
             )
 
             NavigationDrawerItem(
+                label = { Text("Simulatore Interrogazione AI") },
+                icon = { Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null) },
+                selected = false,
+                onClick = onOpenOralSimulator,
+                colors = itemColors,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .liquidJelly(reduceMotion = reduceMotion, squishAmount = 0.06f)
+                    .testTag("open_oral_simulator_button")
+            )
+
+            NavigationDrawerItem(
+                label = { Text("Ripasso Lampo (60s)") },
+                icon = { Icon(Icons.Rounded.Bolt, contentDescription = null) },
+                selected = false,
+                onClick = onOpenBellSprint,
+                colors = itemColors,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .liquidJelly(reduceMotion = reduceMotion, squishAmount = 0.06f)
+                    .testTag("open_bell_sprint_button")
+            )
+
+            NavigationDrawerItem(
+                label = { Text("Timer Focus Pomodoro") },
+                icon = { Icon(Icons.Rounded.Timer, contentDescription = null) },
+                selected = false,
+                onClick = onOpenFocusTimer,
+                colors = itemColors,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .liquidJelly(reduceMotion = reduceMotion, squishAmount = 0.06f)
+                    .testTag("open_focus_timer_button")
+            )
+
+            NavigationDrawerItem(
+                label = { Text("Piano di studio AI") },
+                icon = { Icon(Icons.Rounded.EventAvailable, contentDescription = null) },
+                selected = false,
+                onClick = onOpenStudyPlanner,
+                colors = itemColors,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .liquidJelly(reduceMotion = reduceMotion, squishAmount = 0.06f)
+                    .testTag("open_study_planner_button")
+            )
+
+            NavigationDrawerItem(
+                label = { Text("Appunti e Flashcard") },
+                icon = { Icon(Icons.Rounded.Style, contentDescription = null) },
+                badge = {
+                    if (dueFlashcardsCount > 0) {
+                        Badge(
+                            containerColor = Color.Transparent,
+                            contentColor = appearance.tertiaryAccent,
+                            modifier = Modifier.border(
+                                0.75.dp,
+                                appearance.tertiaryAccent.copy(alpha = 0.7f),
+                                RoundedCornerShape(10.dp)
+                            )
+                        ) {
+                            Text(dueFlashcardsCount.toString())
+                        }
+                    }
+                },
+                selected = false,
+                onClick = onOpenQuickNotes,
+                colors = itemColors,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .liquidJelly(reduceMotion = reduceMotion, squishAmount = 0.06f)
+                    .testTag("open_quick_notes_button")
+            )
+
+            NavigationDrawerItem(
+                label = { Text("Cartelle per materia") },
+                icon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
+                selected = false,
+                onClick = onOpenSubjectArchive,
+                colors = itemColors,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .liquidJelly(reduceMotion = reduceMotion, squishAmount = 0.06f)
+                    .testTag("open_subject_archive_button")
+            )
+
+            NavigationDrawerItem(
+                label = { Text("Scambio QR compagni") },
+                icon = { Icon(Icons.Rounded.QrCode2, contentDescription = null) },
+                selected = false,
+                onClick = onOpenClassmateShare,
+                colors = itemColors,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .liquidJelly(reduceMotion = reduceMotion, squishAmount = 0.06f)
+                    .testTag("open_classmate_share_button")
+            )
+
+            NavigationDrawerItem(
                 label = { Text("Scansiona diario / foto") },
                 icon = { Icon(Icons.Rounded.DocumentScanner, contentDescription = null) },
                 selected = false,
@@ -1348,6 +1792,18 @@ private fun SmartCalendarDrawerSheet(
                     .padding(horizontal = 12.dp, vertical = 2.dp)
                     .liquidJelly(reduceMotion = reduceMotion, squishAmount = 0.06f)
                     .testTag("open_checkin_button")
+            )
+
+            NavigationDrawerItem(
+                label = { Text("Esporta Report PDF") },
+                icon = { Icon(Icons.Rounded.PictureAsPdf, contentDescription = null) },
+                selected = false,
+                onClick = onOpenPdfExport,
+                colors = itemColors,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .liquidJelly(reduceMotion = reduceMotion, squishAmount = 0.06f)
+                    .testTag("open_pdf_export_button")
             )
 
             NavigationDrawerItem(
@@ -1387,6 +1843,8 @@ private fun CalendarTopBar(
     viewMode: CalendarViewMode,
     isAtToday: Boolean,
     periodNavDirection: Int,
+    isCompactHeight: Boolean = false,
+    isNarrowWidth: Boolean = false,
     onOpenMenu: () -> Unit,
     onToggleSearchStats: () -> Unit,
     onPreviousPeriod: () -> Unit,
@@ -1403,7 +1861,10 @@ private fun CalendarTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .padding(
+                horizontal = if (isNarrowWidth) 8.dp else 14.dp,
+                vertical = if (isCompactHeight) 2.dp else 6.dp
+            )
             .liquidGlassSurface(
                 shape = RoundedCornerShape(22.dp),
                 cornerRadius = 22.dp,
@@ -1412,7 +1873,7 @@ private fun CalendarTopBar(
                 highlightAlpha = 0.44f,
                 borderWidth = 1.0.dp
             )
-            .padding(horizontal = 4.dp, vertical = 4.dp),
+            .padding(horizontal = 4.dp, vertical = if (isCompactHeight) 2.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -1556,7 +2017,7 @@ private fun CalendarTopBar(
                 modifier = Modifier.size(16.dp)
             )
             Text(
-                text = "Oggi · $todayDay",
+                text = if (isNarrowWidth) "Oggi" else "Oggi · $todayDay",
                 style = MaterialTheme.typography.labelLarge,
                 color = if (isAtToday) appearance.tertiaryAccent else TextPrimary,
                 fontWeight = FontWeight.Bold
@@ -1695,11 +2156,16 @@ private fun RealDiamondMonthGrid(
     today: AppDate,
     selectedDate: AppDate,
     events: List<CalendarEvent>,
+    compactMultiWindow: Boolean = false,
     onSelectDate: (AppDate) -> Unit
 ) {
     val appearance = LocalAppAppearance.current
     val startOnSunday = appearance.startWeekOnSunday
-    val cellHeight = appearance.calendarDensity.cellHeightDp
+    val cellHeight = if (compactMultiWindow) {
+        appearance.calendarDensity.cellHeightDp.coerceAtMost(44.dp)
+    } else {
+        appearance.calendarDensity.cellHeightDp
+    }
     val firstOfMonth = remember(year, month) { AppDate(year, month, 1) }
     val daysInMonth = remember(year, month) { AppDate.daysInMonth(year, month) }
     val leadingBlanks = remember(firstOfMonth, startOnSunday) {
@@ -1799,6 +2265,7 @@ private fun RealDiamondMonthGrid(
                             isSelected = isSelected,
                             isToday = isToday,
                             dayCellEvents = dayEvents,
+                            compactMultiWindow = compactMultiWindow,
                             onSelectDate = onSelectDate,
                             modifier = Modifier.weight(1f)
                         )
@@ -1830,6 +2297,7 @@ private fun RealCalendarDayCell(
     isSelected: Boolean,
     isToday: Boolean,
     dayCellEvents: DayCellEvents,
+    compactMultiWindow: Boolean = false,
     onSelectDate: (AppDate) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1839,9 +2307,13 @@ private fun RealCalendarDayCell(
     val haptic = LocalHapticFeedback.current
     val primaryAccent = dayEvents.firstOrNull()?.categoryEnum?.luminousColor() ?: appearance.primaryAccent
     val cellShape = RoundedCornerShape(10.dp)
-    val cellHeight = appearance.calendarDensity.cellHeightDp
-    val maxPills = appearance.calendarDensity.maxMonthPills
-    val showTitles = appearance.showMonthEventTitles
+    val cellHeight = if (compactMultiWindow) {
+        appearance.calendarDensity.cellHeightDp.coerceAtMost(44.dp)
+    } else {
+        appearance.calendarDensity.cellHeightDp
+    }
+    val maxPills = if (compactMultiWindow) 1 else appearance.calendarDensity.maxMonthPills
+    val showTitles = appearance.showMonthEventTitles && !compactMultiWindow
 
     val cellScale by animateFloatAsState(
         targetValue = if (isSelected && !reduceMotion) 1.065f else 1f,
@@ -2423,6 +2895,9 @@ private fun UpcomingEventsView(
     onToggleCompleted: (CalendarEvent) -> Unit,
     onToggleChecklistItem: (CalendarEvent, String) -> Unit = { _, _ -> },
     onOpenStudyReview: (CalendarEvent) -> Unit = {},
+    onOpenFocusTimer: (CalendarEvent) -> Unit = {},
+    onOpenStudyPlanner: (CalendarEvent) -> Unit = {},
+    onPinToNowBar: ((CalendarEvent) -> Unit)? = null,
     onShareEvent: (CalendarEvent) -> Unit,
     onQuickDelete: (CalendarEvent) -> Unit,
     onOpenDateInCalendar: (AppDate) -> Unit
@@ -2678,6 +3153,9 @@ private fun UpcomingEventsView(
                                 onToggleCompleted = { onToggleCompleted(event) },
                                 onToggleChecklistItem = { itemId -> onToggleChecklistItem(event, itemId) },
                                 onOpenStudyReview = { onOpenStudyReview(event) },
+                                onOpenFocusTimer = { onOpenFocusTimer(event) },
+                                onOpenStudyPlanner = { onOpenStudyPlanner(event) },
+                                onPinToNowBar = onPinToNowBar?.let { pin -> { pin(event) } },
                                 onShare = { onShareEvent(event) },
                                 onQuickDelete = { onQuickDelete(event) },
                                 modifier = if (upcomingReduceMotion) Modifier else Modifier.animateItem()
@@ -2703,6 +3181,9 @@ private fun DynamicEventGlassCard(
     onToggleCompleted: () -> Unit,
     onToggleChecklistItem: (String) -> Unit = {},
     onOpenStudyReview: (() -> Unit)? = null,
+    onOpenFocusTimer: (() -> Unit)? = null,
+    onOpenStudyPlanner: (() -> Unit)? = null,
+    onPinToNowBar: (() -> Unit)? = null,
     onShare: () -> Unit,
     onQuickDelete: () -> Unit,
     modifier: Modifier = Modifier
@@ -2886,12 +3367,22 @@ private fun DynamicEventGlassCard(
 
             if (checklistItems.isNotEmpty()) {
                 val doneCount = checklistItems.count { it.done }
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                val progress = (doneCount.toFloat() / checklistItems.size.toFloat()).coerceIn(0f, 1f)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = "Checklist ($doneCount/${checklistItems.size})",
                         style = MaterialTheme.typography.labelSmall,
                         color = appearance.skyHighlight,
                         fontWeight = FontWeight.SemiBold
+                    )
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        color = appearance.tertiaryAccent,
+                        trackColor = GlassWhite.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(4.dp))
                     )
                     checklistItems.take(3).forEach { item ->
                         Row(
@@ -2973,29 +3464,121 @@ private fun DynamicEventGlassCard(
                 }
             }
 
-            if (cat == EventCategory.EXAM && !event.completed && !isSelectionMode && onOpenStudyReview != null) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .liquidJelly(reduceMotion = reduceMotion, squishAmount = 0.07f)
-                        .border(0.85.dp, appearance.tertiaryAccent.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                        .clickable(onClick = onOpenStudyReview)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+            val showStudyActionChips = !event.completed && !isSelectionMode && (
+                (cat == EventCategory.EXAM && (onOpenStudyReview != null || onOpenStudyPlanner != null || onOpenFocusTimer != null)) ||
+                    (cat == EventCategory.HOMEWORK && onOpenFocusTimer != null) ||
+                    onPinToNowBar != null
+                )
+            if (showStudyActionChips) {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = appearance.tertiaryAccent,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Text(
-                        text = "Ripasso AI",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = appearance.tertiaryAccent,
-                        fontWeight = FontWeight.Bold
-                    )
+                    if (cat == EventCategory.EXAM && onOpenStudyReview != null) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .liquidJelly(reduceMotion = reduceMotion, squishAmount = 0.07f)
+                                .border(0.85.dp, appearance.tertiaryAccent.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                                .clickable(onClick = onOpenStudyReview)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = appearance.tertiaryAccent,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Ripasso AI",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = appearance.tertiaryAccent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    if (cat == EventCategory.EXAM && onOpenStudyPlanner != null) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .liquidJelly(reduceMotion = reduceMotion, squishAmount = 0.07f)
+                                .border(0.85.dp, appearance.primaryAccent.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                                .clickable(onClick = onOpenStudyPlanner)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.EventAvailable,
+                                contentDescription = null,
+                                tint = appearance.primaryAccent,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Piano AI",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = appearance.primaryAccent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    if ((cat == EventCategory.EXAM || cat == EventCategory.HOMEWORK) && onOpenFocusTimer != null) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .liquidJelly(reduceMotion = reduceMotion, squishAmount = 0.07f)
+                                .border(0.85.dp, appearance.secondaryAccent.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                                .clickable(onClick = onOpenFocusTimer)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Timer,
+                                contentDescription = null,
+                                tint = appearance.secondaryAccent,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Focus",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = appearance.secondaryAccent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    if (onPinToNowBar != null) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .liquidJelly(reduceMotion = reduceMotion, squishAmount = 0.07f)
+                                .border(0.85.dp, appearance.skyHighlight.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                                .clickable(onClick = onPinToNowBar)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .testTag("pin_now_bar_${event.id}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bolt,
+                                contentDescription = null,
+                                tint = appearance.skyHighlight,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Now Bar",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = appearance.skyHighlight,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -3103,6 +3686,7 @@ private fun SmartQuickAddBarSection(
     viewModel: CalendarViewModel,
     selectedDate: AppDate,
     schedule: SchoolScheduleSettings,
+    isCompactMultiWindow: Boolean = false,
     onOpenManualEditor: () -> Unit,
     onOpenDiaryScanner: () -> Unit
 ) {
@@ -3132,6 +3716,7 @@ private fun SmartQuickAddBarSection(
         isVoiceListening = voiceController.isListening,
         voiceRmsNormalized = voiceController.rmsNormalized,
         voiceError = voiceController.errorBanner,
+        isCompactMultiWindow = isCompactMultiWindow,
         onToggleVoice = voiceController::toggle,
         onDismissVoiceError = voiceController::clearError,
         onInputChange = viewModel::updateQuickInput,
@@ -3159,6 +3744,7 @@ private fun SmartQuickAddBar(
     isVoiceListening: Boolean,
     voiceRmsNormalized: Float,
     voiceError: String?,
+    isCompactMultiWindow: Boolean = false,
     onToggleVoice: () -> Unit,
     onDismissVoiceError: () -> Unit,
     onInputChange: (String) -> Unit,
@@ -3194,12 +3780,15 @@ private fun SmartQuickAddBar(
             .fillMaxWidth()
             .navigationBarsPadding()
             .imePadding()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(
+                horizontal = if (isCompactMultiWindow) 8.dp else 14.dp,
+                vertical = if (isCompactMultiWindow) 4.dp else 8.dp
+            )
             .let {
                 if (quickReduceMotion) it
                 else it.animateContentSize(spring(dampingRatio = 0.72f, stiffness = 460f))
             },
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(if (isCompactMultiWindow) 4.dp else 6.dp)
     ) {
 
         // Live Voice Listening / Voice Error Glass Pill

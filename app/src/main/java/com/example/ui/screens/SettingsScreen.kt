@@ -39,18 +39,24 @@ import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Cake
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -78,15 +84,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.AppLockManager
+import com.example.data.AppLockMode
 import com.example.model.AppDate
 import com.example.model.AppTime
 import com.example.model.DaySchedule
 import com.example.model.EventAlertRule
 import com.example.model.EventCategory
 import com.example.model.SchoolScheduleSettings
+import com.example.model.UiState
+import com.example.notifications.LiveNowBarManager
+import com.example.notifications.OneUiQuickTileHelper
 import com.example.ui.CalendarViewModel
 import com.example.ui.components.AnimatedShimmerSweep
 import com.example.ui.components.GlassHairlineDivider
@@ -116,6 +128,7 @@ fun SettingsScreen(
     isGuestMode: Boolean = false,
     hasNotificationPermission: Boolean,
     powerStatus: PowerMotionStatus = PowerMotionStatus(),
+    appLockManager: AppLockManager? = null,
     onRequestNotificationPermission: () -> Unit,
     onLinkGoogleAccount: (onError: (String) -> Unit, onFinished: () -> Unit) -> Unit = { _, onFinished -> onFinished() },
     onSignOut: () -> Unit
@@ -124,10 +137,14 @@ fun SettingsScreen(
     val appearance = LocalAppAppearance.current
     val settingsReduceMotion = LocalLiquidGlassState.current.reduceMotion
     val schedule by viewModel.scheduleState.collectAsStateWithLifecycle()
+    val eventsState by viewModel.eventsState.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val reduceAnimationsSetting by viewModel.reduceAnimationsSetting.collectAsStateWithLifecycle()
     val aiCheckEnabled by viewModel.aiCheckEnabled.collectAsStateWithLifecycle()
     val schoolMenuExpanded by viewModel.schoolMenuExpanded.collectAsStateWithLifecycle()
+    val liveNowBarEnabled by viewModel.liveNowBarEnabled.collectAsStateWithLifecycle()
+    val autoLiveLessonsEnabled by viewModel.autoLiveLessonsEnabled.collectAsStateWithLifecycle()
+    val classQuietModeEnabled by viewModel.classQuietModeEnabled.collectAsStateWithLifecycle()
 
     LaunchedEffect(statusBanner) {
         if (statusBanner != null) {
@@ -256,6 +273,7 @@ fun SettingsScreen(
                 onToggleStartWeekOnSunday = viewModel::setStartWeekOnSunday,
                 onToggleAiCheck = viewModel::toggleAiCheck,
                 onToggleReduceAnimations = viewModel::setReduceAnimations,
+                onToggleAmoledBlack = viewModel::setAmoledBlackEnabled,
                 onResetPersonalization = viewModel::resetPersonalization
             )
 
@@ -573,7 +591,197 @@ fun SettingsScreen(
                         )
                     }
                 }
+
+                // 7. Samsung Now Bar & Android 16 Live Updates Card
+                val canPromoted = remember(hasNotificationPermission) {
+                    LiveNowBarManager.canPostPromotedNotifications(context)
+                }
+                val nowBarAccent = appearance.skyHighlight
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .liquidGlassSurface(
+                            shape = RoundedCornerShape(18.dp),
+                            cornerRadius = 18.dp,
+                            tintColor = nowBarAccent,
+                            baseAlpha = 0f,
+                            highlightAlpha = 0.50f,
+                            borderWidth = 0.9.dp
+                        )
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bolt,
+                                contentDescription = null,
+                                tint = nowBarAccent
+                            )
+                            Column {
+                                Text(
+                                    text = "Samsung Now Bar · Live Updates",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (canPromoted) {
+                                        "Timer Focus, verifiche e lezioni in tempo reale su Now Bar"
+                                    } else {
+                                        "Abilita Notifiche Live in Samsung / Android per la Now Bar"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = liveNowBarEnabled,
+                            onCheckedChange = viewModel::setLiveNowBarEnabled,
+                            colors = glassSwitchColors(nowBarAccent),
+                            modifier = Modifier.testTag("toggle_live_now_bar")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "Lezioni e impegni automatici in Now Bar",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Mostra da solo la lezione o impegno in corso (-10 min)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = autoLiveLessonsEnabled,
+                            onCheckedChange = viewModel::setAutoLiveLessonsEnabled,
+                            enabled = liveNowBarEnabled,
+                            colors = glassSwitchColors(appearance.tertiaryAccent),
+                            modifier = Modifier.testTag("toggle_auto_live_lessons")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GlassSecondaryCtaPill(
+                            text = "Testa Now Bar",
+                            accent = nowBarAccent,
+                            onClick = {
+                                val ok = LiveNowBarManager.showDemoNowBarNotification(context)
+                                viewModel.showStatusMessage(
+                                    if (ok) "Notifica Live inviata alla Now Bar / barra di stato!"
+                                    else "Concedi prima il permesso notifiche."
+                                )
+                            },
+                            height = 42.dp,
+                            cornerRadius = 14.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("test_now_bar_button")
+                        )
+                        GlassSecondaryCtaPill(
+                            text = if (canPromoted) "Fissa prossima" else "Configura Samsung",
+                            accent = appearance.tertiaryAccent,
+                            onClick = {
+                                if (!canPromoted) {
+                                    LiveNowBarManager.openLiveNotificationSettings(context)
+                                } else {
+                                    val evs = (eventsState as? UiState.Success)?.data ?: emptyList()
+                                    val candidate = LiveNowBarManager.pinCurrentOrNextToNowBar(context, evs, schedule)
+                                    viewModel.showStatusMessage(
+                                        if (candidate != null) "Now Bar attiva: ${candidate.title}"
+                                        else "Nessuna lezione o impegno imminente da fissare."
+                                    )
+                                }
+                            },
+                            height = 42.dp,
+                            cornerRadius = 14.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("now_bar_action_button")
+                        )
+                    }
+                    if (canPromoted) {
+                        Text(
+                            text = "Apri impostazioni Live Updates Samsung →",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = nowBarAccent,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clickable { LiveNowBarManager.openLiveNotificationSettings(context) }
+                                .padding(vertical = 2.dp)
+                                .testTag("open_samsung_live_settings")
+                        )
+                    }
+                }
             }
+
+            // Modalità Classe "Anti-Distrazione"
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlassSurface(
+                        shape = RoundedCornerShape(22.dp),
+                        cornerRadius = 22.dp,
+                        tintColor = if (classQuietModeEnabled) appearance.tertiaryAccent else appearance.primaryAccent,
+                        baseAlpha = if (classQuietModeEnabled) 0.10f else 0f,
+                        highlightAlpha = 0.54f,
+                        borderWidth = 1.0.dp
+                    )
+                    .clickable { viewModel.setClassQuietModeEnabled(!classQuietModeEnabled) }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text(
+                        text = "Modalità Classe «Anti-Distrazione»",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Silenzia automaticamente i promemoria durante le ore di lezione dell'orario (lascia attiva la Now Bar).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+                Switch(
+                    checked = classQuietModeEnabled,
+                    onCheckedChange = viewModel::setClassQuietModeEnabled,
+                    colors = glassSwitchColors(appearance.tertiaryAccent),
+                    modifier = Modifier.testTag("toggle_class_quiet_mode")
+                )
+            }
+
+            // Galaxy A36 & One UI Tools Card
+            GalaxyOneUiSettingsCard(
+                amoledBlackEnabled = appearance.amoledBlackEnabled,
+                accent = appearance.primaryAccent,
+                tertiaryAccent = appearance.tertiaryAccent,
+                onToggleAmoledBlack = viewModel::setAmoledBlackEnabled,
+                onStatus = viewModel::showStatusMessage
+            )
 
             // 4. Collapsible School Menu Card (compressed by default with a switch/levetta)
             val reduceMotionCard = LocalLiquidGlassState.current.reduceMotion
@@ -825,6 +1033,14 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
+
+            // 5. Security & Fingerprint / PIN App Lock Card
+            if (appLockManager != null) {
+                SecurityLockSettingsCard(
+                    appLockManager = appLockManager,
+                    onStatus = viewModel::showStatusMessage
+                )
             }
 
             // Account / Local storage card
@@ -2046,3 +2262,424 @@ private fun TimePill(
         )
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SecurityLockSettingsCard(
+    appLockManager: AppLockManager,
+    onStatus: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val appearance = LocalAppAppearance.current
+    val lockMode by appLockManager.lockModeFlow.collectAsStateWithLifecycle()
+    val biometricEnabled by appLockManager.biometricEnabledFlow.collectAsStateWithLifecycle()
+    val hasPin by appLockManager.hasPinFlow.collectAsStateWithLifecycle()
+    val canBiometric = remember { AppLockManager.canUseBiometricOrDeviceCredential(context) }
+
+    var showPinDialog by remember { mutableStateOf(false) }
+    var newPinInput by remember { mutableStateOf("") }
+    var pinDialogError by remember { mutableStateOf<String?>(null) }
+
+    val accent = appearance.secondaryAccent
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidGlassSurface(
+                shape = RoundedCornerShape(24.dp),
+                cornerRadius = 24.dp,
+                tintColor = accent,
+                baseAlpha = 0f,
+                highlightAlpha = 0.54f,
+                borderWidth = 1.0.dp
+            )
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Lock,
+                contentDescription = null,
+                tint = accent
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Sicurezza · Impronta Digitale e PIN",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary
+                )
+                Text(
+                    text = lockMode.descriptionItalian,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
+        }
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            AppLockMode.entries.forEach { mode ->
+                val selected = lockMode == mode
+                FilterChip(
+                    selected = selected,
+                    onClick = {
+                        if (mode != AppLockMode.OFF && !hasPin && (!biometricEnabled || !canBiometric)) {
+                            onStatus("Imposta prima un PIN a 4 cifre o abilita l'impronta sul telefono")
+                            showPinDialog = true
+                        } else {
+                            appLockManager.setLockMode(mode)
+                            onStatus("Blocco app: ${mode.labelItalian}")
+                        }
+                    },
+                    label = { Text(mode.labelItalian) },
+                    colors = transparentGlassFilterChipColors(selectedTint = accent),
+                    border = transparentGlassFilterChipBorder(
+                        selected = selected,
+                        selectedTint = accent
+                    ),
+                    modifier = Modifier.testTag("lock_mode_${mode.name}")
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Fingerprint,
+                    contentDescription = null,
+                    tint = if (canBiometric) appearance.tertiaryAccent else TextMuted,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column {
+                    Text(
+                        text = "Sblocco con impronta / blocco schermo",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = if (canBiometric) {
+                            "Sensore impronta Samsung / credenziali pronto"
+                        } else {
+                            "Nessuna impronta o blocco configurato su Android"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+            }
+            Switch(
+                checked = biometricEnabled && canBiometric,
+                enabled = canBiometric,
+                onCheckedChange = { enabled ->
+                    appLockManager.setBiometricEnabled(enabled)
+                    onStatus(if (enabled) "Sblocco biometrico attivato" else "Sblocco biometrico disattivato")
+                },
+                colors = glassSwitchColors(appearance.tertiaryAccent),
+                modifier = Modifier.testTag("toggle_biometric_lock")
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            GlassSecondaryCtaPill(
+                text = if (hasPin) "Cambia PIN 4 cifre" else "Imposta PIN 4 cifre",
+                accent = accent,
+                onClick = {
+                    newPinInput = ""
+                    pinDialogError = null
+                    showPinDialog = true
+                },
+                height = 42.dp,
+                cornerRadius = 14.dp,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("configure_pin_button")
+            )
+            if (hasPin) {
+                GlassSecondaryCtaPill(
+                    text = "Rimuovi PIN",
+                    accent = GlassError,
+                    onClick = {
+                        appLockManager.clearPin()
+                        if (!biometricEnabled || !canBiometric) {
+                            appLockManager.setLockMode(AppLockMode.OFF)
+                        }
+                        onStatus("PIN rimosso")
+                    },
+                    height = 42.dp,
+                    cornerRadius = 14.dp,
+                    modifier = Modifier
+                        .weight(0.75f)
+                        .testTag("clear_pin_button")
+                )
+            }
+        }
+    }
+
+    if (showPinDialog) {
+        AlertDialog(
+            onDismissRequest = { showPinDialog = false },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = appearance.backgroundElevated.copy(alpha = 0.96f),
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary,
+            title = { Text(if (hasPin) "Cambia PIN a 4 cifre" else "Nuovo PIN a 4 cifre") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Serve come sblocco di riserva insieme all'impronta digitale.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = newPinInput,
+                        onValueChange = { raw ->
+                            if (raw.length <= 4 && raw.all { it.isDigit() }) {
+                                newPinInput = raw
+                                pinDialogError = null
+                            }
+                        },
+                        singleLine = true,
+                        label = { Text("Inserisci 4 cifre") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = accent,
+                            focusedLabelColor = accent,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_pin_input")
+                    )
+                    pinDialogError?.let { err ->
+                        Text(text = err, style = MaterialTheme.typography.bodySmall, color = GlassError)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (appLockManager.setPin(newPinInput)) {
+                            if (lockMode == AppLockMode.OFF) {
+                                appLockManager.setLockMode(AppLockMode.SENSITIVE_ONLY)
+                            }
+                            showPinDialog = false
+                            onStatus("PIN salvato · Protezione attiva")
+                        } else {
+                            pinDialogError = "Inserisci esattamente 4 cifre."
+                        }
+                    },
+                    modifier = Modifier.testTag("settings_pin_save_button")
+                ) {
+                    Text("Salva PIN", color = appearance.tertiaryAccent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPinDialog = false }) {
+                    Text("Annulla", color = TextSecondary)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun GalaxyOneUiSettingsCard(
+    amoledBlackEnabled: Boolean,
+    accent: Color,
+    tertiaryAccent: Color,
+    onToggleAmoledBlack: (Boolean) -> Unit,
+    onStatus: (String) -> Unit
+) {
+    val context = LocalContext.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidGlassSurface(
+                shape = RoundedCornerShape(24.dp),
+                cornerRadius = 24.dp,
+                tintColor = accent,
+                baseAlpha = 0f,
+                highlightAlpha = 0.52f,
+                borderWidth = 1.0.dp
+            )
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.PhoneAndroid,
+                contentDescription = null,
+                tint = accent
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Galaxy A36 · Samsung One UI",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary
+                )
+                Text(
+                    text = "Pannello Rapido, Nero Super AMOLED, Routine e Multi-finestra 120Hz",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
+        }
+
+        // Quick Settings Tiles
+        Text(
+            text = "Pulsanti Pannello Rapido Samsung",
+            style = MaterialTheme.typography.labelLarge,
+            color = TextPrimary,
+            fontWeight = FontWeight.SemiBold
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            GlassSecondaryCtaPill(
+                text = "+ Tile Focus",
+                accent = accent,
+                leadingIcon = Icons.Rounded.Widgets,
+                onClick = {
+                    OneUiQuickTileHelper.requestAddFocusTile(context) { msg -> onStatus(msg) }
+                },
+                height = 42.dp,
+                cornerRadius = 14.dp,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("add_qs_tile_focus_button")
+            )
+            GlassSecondaryCtaPill(
+                text = "+ Tile Now Bar",
+                accent = tertiaryAccent,
+                leadingIcon = Icons.Rounded.Bolt,
+                onClick = {
+                    OneUiQuickTileHelper.requestAddNowBarTile(context) { msg -> onStatus(msg) }
+                },
+                height = 42.dp,
+                cornerRadius = 14.dp,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("add_qs_tile_now_bar_button")
+            )
+        }
+
+        GlassHairlineDivider()
+
+        // Pure AMOLED Black quick switch
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DarkMode,
+                    contentDescription = null,
+                    tint = tertiaryAccent,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column {
+                    Text(
+                        text = "Nero puro Super AMOLED (#000000)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "Spegne i pixel neri sullo schermo AMOLED dell'A36",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+            }
+            Switch(
+                checked = amoledBlackEnabled,
+                onCheckedChange = onToggleAmoledBlack,
+                colors = glassSwitchColors(tertiaryAccent),
+                modifier = Modifier.testTag("galaxy_toggle_amoled_black")
+            )
+        }
+
+        GlassHairlineDivider()
+
+        // Modes & Routines + Shortcuts
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column {
+                    Text(
+                        text = "Modalità e Routine · Scorciatoie icona",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "Tieni premuta l'icona app o seleziona SmartCalendar in Routine (Focus 25m, Fissa Now Bar)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+            }
+        }
+        GlassSecondaryCtaPill(
+            text = "Apri Modalità e Routine Samsung",
+            accent = accent,
+            onClick = {
+                val routinesIntent = context.packageManager
+                    .getLaunchIntentForPackage("com.samsung.android.app.routines")
+                    ?.apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
+                if (routinesIntent != null && runCatching { context.startActivity(routinesIntent) }.isSuccess) {
+                    onStatus("Scegli \"Apri app\" o un'azione rapida di SmartCalendar.")
+                } else {
+                    onStatus("Apri Impostazioni telefono -> Modalità e Routine -> Aggiungi azione -> SmartCalendar.")
+                }
+            },
+            height = 42.dp,
+            cornerRadius = 14.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("open_samsung_routines_button")
+        )
+    }
+}
+
+
